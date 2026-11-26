@@ -1,0 +1,799 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ColumnDef } from "@tanstack/react-table";
+import {
+  CheckCircle2,
+  FileText,
+  Printer,
+  RotateCcw,
+  Search,
+  Truck,
+} from "lucide-react";
+import {
+  actualizarEstadoDespachoGuiaAction,
+  listarDespachosYFlotaAction,
+} from "@/features/almacen-zonas/actions";
+import type { EstadoDespachoGuia } from "@/lib/validaciones/almacen";
+import type { ContextoOperativoDTO, GuiaRemisionDTO } from "@/server/security/redact";
+import { ResponsiveDataGrid } from "@/components/data-display/ResponsiveDataGrid";
+import { Badge, type BadgeVariant } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
+import { AlmacenSubnav } from "../../_components/AlmacenSubnav";
+
+export interface GuiaDespachoItem {
+  guia: GuiaRemisionDTO;
+  almacenOrigenNombre: string | null;
+  agenciaRazonSocial: string | null;
+  choferConductor: string | null;
+  choferPlaca: string | null;
+  pedidoNumero: number | null;
+}
+
+export interface ChoferFlotaDTO {
+  id: string;
+  dni_conductor: string;
+  nombres_conductor: string;
+  licencia_conducir: string;
+  placa_tracto: string;
+  placa_carreta: string | null;
+  marca_vehiculo: string | null;
+  carga_util_kg: number | null;
+  certificado_habilitacion: string | null;
+}
+
+export interface AgenciaFlotaDTO {
+  id: string;
+  ruc: string;
+  razon_social: string;
+  direccion_agencia: string;
+  telefono: string | null;
+  registro_mtc: string | null;
+}
+
+export interface PedidoPendienteDespachoDTO {
+  id: string;
+  numero_pedido: number;
+  estado: string;
+  fecha_emision: string;
+  fecha_despacho_programada: string | null;
+  peso_total_kg: number;
+  punto_entrega_direccion: string | null;
+  receptor_nombre: string | null;
+  cliente_razon_social: string | null;
+}
+
+export interface DespachosData {
+  guias: GuiaDespachoItem[];
+  choferes: ChoferFlotaDTO[];
+  agencias: AgenciaFlotaDTO[];
+  pedidosPendientesDespacho: PedidoPendienteDespachoDTO[];
+}
+
+const BADGE_ESTADO_DESPACHO: Record<string, BadgeVariant> = {
+  PENDIENTE: "warning",
+  EN_RUTA: "steel",
+  ENTREGADO: "success",
+  ANULADO: "danger",
+};
+
+export function DespachosClient({
+  contextoInicial,
+  dataInicial,
+  errorInicial,
+}: {
+  contextoInicial: ContextoOperativoDTO;
+  dataInicial: DespachosData;
+  errorInicial: string | null;
+}) {
+  const queryClient = useQueryClient();
+  const rol = contextoInicial.perfil.rol;
+  const puedeCambiarEstado = rol === "ADMIN" || rol === "ALMACENERO";
+
+  const [almacenId, setAlmacenId] = useState<string>(
+    contextoInicial.almacenActivo?.id ?? ""
+  );
+  const [estadoFiltro, setEstadoFiltro] = useState<string>("TODOS");
+  const [q, setQ] = useState<string>("");
+  const [tabActivo, setTabActivo] = useState<string>("guias");
+  const [actualizandoId, setActualizandoId] = useState<string | null>(null);
+  const [errorAccion, setErrorAccion] = useState<string | null>(null);
+  const [mensajeOk, setMensajeOk] = useState<string | null>(null);
+
+  const esInicial = almacenId === (contextoInicial.almacenActivo?.id ?? "");
+
+  const {
+    data,
+    isLoading,
+    isFetching,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["despachos-flota", almacenId || "all"],
+    queryFn: async () => {
+      const res = await listarDespachosYFlotaAction(almacenId || null);
+      if (!res.ok) throw new Error(res.error.mensajeUsuario);
+      return res.datos;
+    },
+    initialData: esInicial && !errorInicial ? dataInicial : undefined,
+    staleTime: 20_000,
+  });
+
+  const guiasFiltradas = useMemo(() => {
+    const lista = data?.guias ?? [];
+    const term = q.trim().toUpperCase();
+    return lista.filter((item) => {
+      if (
+        estadoFiltro !== "TODOS" &&
+        item.guia.estado_despacho !== estadoFiltro
+      ) {
+        return false;
+      }
+      if (!term) return true;
+      const doc = `${item.guia.serie}-${item.guia.correlativo}`.toUpperCase();
+      return (
+        doc.includes(term) ||
+        (item.guia.receptor_nombre ?? "").toUpperCase().includes(term) ||
+        item.guia.punto_llegada_direccion.toUpperCase().includes(term) ||
+        (item.choferConductor ?? "").toUpperCase().includes(term) ||
+        (item.choferPlaca ?? "").toUpperCase().includes(term) ||
+        (item.agenciaRazonSocial ?? "").toUpperCase().includes(term) ||
+        String(item.pedidoNumero ?? "").includes(term)
+      );
+    });
+  }, [data, estadoFiltro, q]);
+
+  const cambiarEstadoGuia = async (
+    guiaId: string,
+    nuevoEstado: EstadoDespachoGuia
+  ) => {
+    setErrorAccion(null);
+    setMensajeOk(null);
+    setActualizandoId(guiaId);
+    try {
+      const res = await actualizarEstadoDespachoGuiaAction(guiaId, nuevoEstado);
+      if (!res.ok) {
+        setErrorAccion(res.error.mensajeUsuario);
+        return;
+      }
+      setMensajeOk(`Estado de guia actualizado a ${res.datos.estadoDespacho}.`);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["despachos-flota"] }),
+        queryClient.invalidateQueries({ queryKey: ["bandeja-ventas"] }),
+      ]);
+    } finally {
+      setActualizandoId(null);
+    }
+  };
+
+  const columnsGuias: ColumnDef<GuiaDespachoItem, unknown>[] = [
+    {
+      id: "documento",
+      header: "Guia Remision",
+      cell: ({ row }) => (
+        <div className="space-y-0.5">
+          <p className="font-tabular font-bold text-[var(--text-primary)]">
+            {row.original.guia.serie}-
+            {String(row.original.guia.correlativo).padStart(6, "0")}
+          </p>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {row.original.pedidoNumero
+              ? `Pedido #${row.original.pedidoNumero}`
+              : "Traslado Interno"}
+            {row.original.guia.es_despacho_parcial
+              ? ` | Fracc. ${row.original.guia.numero_fraccion}`
+              : ""}
+          </p>
+        </div>
+      ),
+    },
+    {
+      id: "fechas",
+      header: "Emision / Traslado",
+      cell: ({ row }) => (
+        <div className="space-y-0.5 text-xs font-tabular">
+          <p className="font-medium text-[var(--text-primary)]">
+            Emi: {row.original.guia.fecha_emision.slice(0, 10)}
+          </p>
+          <p className="text-[var(--text-secondary)]">
+            Trasl: {row.original.guia.fecha_inicio_traslado.slice(0, 10)}
+          </p>
+        </div>
+      ),
+    },
+    {
+      id: "destino",
+      header: "Destino / Receptor",
+      cell: ({ row }) => (
+        <div className="min-w-[200px] space-y-0.5 text-xs">
+          <p className="font-semibold text-[var(--text-primary)]">
+            {row.original.guia.punto_llegada_direccion}
+          </p>
+          <p className="text-[var(--text-secondary)]">
+            Rec.: {row.original.guia.receptor_nombre ?? "Sin especificar"}
+            {row.original.guia.receptor_dni
+              ? ` (${row.original.guia.receptor_dni})`
+              : ""}
+          </p>
+        </div>
+      ),
+    },
+    {
+      id: "flota",
+      header: "Transporte / Carga",
+      cell: ({ row }) => (
+        <div className="space-y-0.5 text-xs">
+          <p className="font-medium text-[var(--text-primary)]">
+            {row.original.choferConductor
+              ? `${row.original.choferConductor} (${row.original.choferPlaca ?? "-"})`
+              : row.original.agenciaRazonSocial ?? "Transporte por asignar"}
+          </p>
+          <p className="font-tabular text-[var(--text-secondary)]">
+            {row.original.guia.numero_bultos} bultos |{" "}
+            {row.original.guia.peso_bruto_total_kg.toFixed(2)} kg
+          </p>
+        </div>
+      ),
+    },
+    {
+      id: "estado",
+      header: "Estado",
+      cell: ({ row }) => (
+        <Badge
+          variant={
+            BADGE_ESTADO_DESPACHO[row.original.guia.estado_despacho] ?? "neutral"
+          }
+        >
+          {row.original.guia.estado_despacho}
+        </Badge>
+      ),
+    },
+    {
+      id: "acciones",
+      header: "Despacho y PDF",
+      cell: ({ row }) => {
+        const g = row.original.guia;
+        const busy = actualizandoId === g.id;
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {puedeCambiarEstado && g.estado_despacho === "PENDIENTE" ? (
+              <Button
+                size="sm"
+                variant="primary"
+                loading={busy}
+                onClick={() => cambiarEstadoGuia(g.id, "EN_RUTA")}
+              >
+                <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>En Ruta</span>
+              </Button>
+            ) : null}
+            {puedeCambiarEstado && g.estado_despacho === "EN_RUTA" ? (
+              <Button
+                size="sm"
+                variant="brand"
+                loading={busy}
+                onClick={() => cambiarEstadoGuia(g.id, "ENTREGADO")}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Entregado</span>
+              </Button>
+            ) : null}
+            <a
+              href={`/api/documentos/guia/${g.id}/pdf`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>A4</span>
+            </a>
+            <a
+              href={`/api/documentos/guia/${g.id}/pdf?formato=ticket`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-9 items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+            >
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Ticket</span>
+            </a>
+          </div>
+        );
+      },
+    },
+  ];
+
+  const columnsPedidos: ColumnDef<PedidoPendienteDespachoDTO, unknown>[] = [
+    {
+      accessorKey: "numero_pedido",
+      header: "Pedido",
+      cell: ({ row }) => (
+        <span className="font-tabular font-bold text-[var(--text-primary)]">
+          #{row.original.numero_pedido}
+        </span>
+      ),
+    },
+    {
+      accessorKey: "cliente_razon_social",
+      header: "Cliente / Destino",
+      cell: ({ row }) => (
+        <div className="space-y-0.5 text-xs">
+          <p className="font-semibold text-[var(--text-primary)]">
+            {row.original.cliente_razon_social ?? "-"}
+          </p>
+          <p className="text-[var(--text-secondary)]">
+            {row.original.punto_entrega_direccion ?? "Recojo en tienda"}
+          </p>
+        </div>
+      ),
+    },
+    {
+      accessorKey: "peso_total_kg",
+      header: "Peso Total",
+      cell: ({ row }) => (
+        <span className="font-tabular text-xs font-semibold">
+          {row.original.peso_total_kg.toFixed(2)} kg
+        </span>
+      ),
+    },
+    {
+      accessorKey: "estado",
+      header: "Estado",
+      cell: ({ row }) => <Badge variant="steel">{row.original.estado}</Badge>,
+    },
+  ];
+
+  const columnsChoferes: ColumnDef<ChoferFlotaDTO, unknown>[] = [
+    {
+      accessorKey: "nombres_conductor",
+      header: "Conductor",
+      cell: ({ row }) => (
+        <div>
+          <p className="font-semibold text-[var(--text-primary)]">
+            {row.original.nombres_conductor}
+          </p>
+          <p className="font-tabular text-xs text-[var(--text-secondary)]">
+            DNI: {row.original.dni_conductor} | Lic.:{" "}
+            {row.original.licencia_conducir}
+          </p>
+        </div>
+      ),
+    },
+    {
+      accessorKey: "placa_tracto",
+      header: "Unidad / Placas",
+      cell: ({ row }) => (
+        <div className="font-tabular text-xs">
+          <p className="font-bold text-[var(--text-primary)]">
+            {row.original.placa_tracto}
+            {row.original.placa_carreta ? ` / ${row.original.placa_carreta}` : ""}
+          </p>
+          <p className="text-[var(--text-secondary)]">
+            {row.original.marca_vehiculo ?? "-"}
+          </p>
+        </div>
+      ),
+    },
+    {
+      accessorKey: "carga_util_kg",
+      header: "Carga Util",
+      cell: ({ row }) => (
+        <span className="font-tabular text-xs">
+          {row.original.carga_util_kg !== null
+            ? `${row.original.carga_util_kg} kg`
+            : "-"}
+        </span>
+      ),
+    },
+  ];
+
+  const columnsAgencias: ColumnDef<AgenciaFlotaDTO, unknown>[] = [
+    {
+      accessorKey: "razon_social",
+      header: "Agencia de Transporte",
+      cell: ({ row }) => (
+        <div>
+          <p className="font-semibold text-[var(--text-primary)]">
+            {row.original.razon_social}
+          </p>
+          <p className="font-tabular text-xs text-[var(--text-secondary)]">
+            RUC: {row.original.ruc}
+          </p>
+        </div>
+      ),
+    },
+    {
+      accessorKey: "direccion_agencia",
+      header: "Direccion / Telefono",
+      cell: ({ row }) => (
+        <div className="text-xs">
+          <p>{row.original.direccion_agencia}</p>
+          {row.original.telefono ? (
+            <p className="font-tabular text-[var(--text-secondary)]">
+              Tel: {row.original.telefono}
+            </p>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      accessorKey: "registro_mtc",
+      header: "Registro MTC",
+      cell: ({ row }) => (
+        <span className="font-tabular text-xs">
+          {row.original.registro_mtc ?? "-"}
+        </span>
+      ),
+    },
+  ];
+
+  const errorActual = error
+    ? {
+        title: "No se pudo cargar despachos",
+        message: error.message,
+        onRetry: () => refetch(),
+      }
+    : errorInicial && esInicial
+      ? {
+          title: "Error inicial en despachos",
+          message: errorInicial,
+          onRetry: () => refetch(),
+        }
+      : null;
+
+  return (
+    <div className="space-y-5">
+      <AlmacenSubnav />
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-crimson)]">
+            Almacen y Logistica
+          </p>
+          <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
+            Despachos, Guias de Remision y Flota
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)]">
+            Seguimiento de entregas, cambio de estado operativo e impresion de guias A4 y Ticket.
+          </p>
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          loading={isFetching}
+          onClick={() => refetch()}
+        >
+          <RotateCcw className="h-4 w-4" aria-hidden="true" />
+          <span>Actualizar Bandeja</span>
+        </Button>
+      </div>
+
+      {mensajeOk ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-3 text-sm font-medium text-[var(--status-success-fg)]"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{mensajeOk}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setMensajeOk(null)}
+            className="text-xs font-bold underline cursor-pointer"
+          >
+            Ocultar
+          </button>
+        </div>
+      ) : null}
+
+      {errorAccion ? (
+        <div
+          role="alert"
+          className="rounded-[var(--radius-control)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-sm font-medium text-[var(--status-danger-fg)]"
+        >
+          {errorAccion}
+        </div>
+      ) : null}
+
+      <Card>
+        <CardContent className="grid grid-cols-1 gap-3 pt-4 sm:grid-cols-3">
+          <div className="space-y-1">
+            <label
+              htmlFor="desp-almacen"
+              className="text-xs font-semibold text-[var(--text-secondary)]"
+            >
+              Sede Origen
+            </label>
+            <Select
+              id="desp-almacen"
+              value={almacenId}
+              onChange={(e) => setAlmacenId(e.target.value)}
+            >
+              <option value="">Todas las sedes</option>
+              {contextoInicial.almacenesAutorizados.map((alm) => (
+                <option key={alm.id} value={alm.id}>
+                  {alm.codigo_tienda} - {alm.nombre}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="desp-estado"
+              className="text-xs font-semibold text-[var(--text-secondary)]"
+            >
+              Estado de Despacho
+            </label>
+            <Select
+              id="desp-estado"
+              value={estadoFiltro}
+              onChange={(e) => setEstadoFiltro(e.target.value)}
+            >
+              <option value="TODOS">Todos</option>
+              <option value="PENDIENTE">Pendiente</option>
+              <option value="EN_RUTA">En Ruta</option>
+              <option value="ENTREGADO">Entregado</option>
+              <option value="ANULADO">Anulado</option>
+            </Select>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="desp-q"
+              className="text-xs font-semibold text-[var(--text-secondary)]"
+            >
+              Buscar Guia / Chofer / Destino
+            </label>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]"
+                aria-hidden="true"
+              />
+              <Input
+                id="desp-q"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Serie, receptor, placa, agencia..."
+                className="pl-9"
+              />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Tabs value={tabActivo} onValueChange={setTabActivo}>
+        <TabsList ariaLabel="Secciones de despachos">
+          <TabsTrigger value="guias">
+            Guias de Remision ({guiasFiltradas.length})
+          </TabsTrigger>
+          <TabsTrigger value="pendientes">
+            Pedidos por Despachar ({data?.pedidosPendientesDespacho.length ?? 0})
+          </TabsTrigger>
+          <TabsTrigger value="flota">
+            Flota y Agencias ({(data?.choferes.length ?? 0) + (data?.agencias.length ?? 0)})
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="guias">
+          <ResponsiveDataGrid
+            data={guiasFiltradas}
+            columns={columnsGuias}
+            getRowId={(row) => row.guia.id}
+            isLoading={isLoading}
+            loadingLabel="Cargando guias de remision..."
+            error={errorActual}
+            empty={{
+              title: "No hay guias de remision para mostrar",
+              description:
+                "Emita una guia desde la facturacion de pedidos o ajuste los filtros activos.",
+            }}
+            caption="Bandeja de guias de remision"
+            renderMobileCard={(row) => {
+              const g = row.guia;
+              const busy = actualizandoId === g.id;
+              return (
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-tabular text-sm font-bold text-[var(--text-primary)]">
+                        {g.serie}-{String(g.correlativo).padStart(6, "0")}
+                      </p>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        {row.pedidoNumero
+                          ? `Pedido #${row.pedidoNumero}`
+                          : "Traslado"}
+                        {" | "}
+                        {g.fecha_emision.slice(0, 10)}
+                      </p>
+                    </div>
+                    <Badge
+                      variant={
+                        BADGE_ESTADO_DESPACHO[g.estado_despacho] ?? "neutral"
+                      }
+                    >
+                      {g.estado_despacho}
+                    </Badge>
+                  </div>
+
+                  <div className="space-y-1 text-xs">
+                    <p className="font-semibold text-[var(--text-primary)]">
+                      {g.punto_llegada_direccion}
+                    </p>
+                    <p className="text-[var(--text-secondary)]">
+                      {row.choferConductor
+                        ? `${row.choferConductor} (${row.choferPlaca ?? "-"})`
+                        : row.agenciaRazonSocial ?? "Transporte por asignar"}
+                      {" | "}
+                      {g.numero_bultos} bultos ({g.peso_bruto_total_kg.toFixed(1)} kg)
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {puedeCambiarEstado && g.estado_despacho === "PENDIENTE" ? (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        loading={busy}
+                        onClick={() => cambiarEstadoGuia(g.id, "EN_RUTA")}
+                      >
+                        En Ruta
+                      </Button>
+                    ) : null}
+                    {puedeCambiarEstado && g.estado_despacho === "EN_RUTA" ? (
+                      <Button
+                        size="sm"
+                        variant="brand"
+                        loading={busy}
+                        onClick={() => cambiarEstadoGuia(g.id, "ENTREGADO")}
+                      >
+                        Entregado
+                      </Button>
+                    ) : null}
+                    <a
+                      href={`/api/documentos/guia/${g.id}/pdf`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-control)] px-3 text-xs font-semibold"
+                    >
+                      <FileText className="h-4 w-4" aria-hidden="true" />
+                      <span>PDF A4</span>
+                    </a>
+                    <a
+                      href={`/api/documentos/guia/${g.id}/pdf?formato=ticket`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-control)] px-3 text-xs font-semibold"
+                    >
+                      <Printer className="h-4 w-4" aria-hidden="true" />
+                      <span>Ticket</span>
+                    </a>
+                  </div>
+                </div>
+              );
+            }}
+          />
+        </TabsContent>
+
+        <TabsContent value="pendientes">
+          <ResponsiveDataGrid
+            data={data?.pedidosPendientesDespacho ?? []}
+            columns={columnsPedidos}
+            getRowId={(row) => row.id}
+            isLoading={isLoading}
+            error={errorActual}
+            empty={{
+              title: "Sin pedidos pendientes de despacho",
+              description:
+                "Todos los pedidos aprobados o facturados de esta sede han sido atendidos.",
+            }}
+            renderMobileCard={(row) => (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-tabular font-bold">
+                    Pedido #{row.numero_pedido}
+                  </span>
+                  <Badge variant="steel">{row.estado}</Badge>
+                </div>
+                <p className="text-sm font-semibold">
+                  {row.cliente_razon_social ?? "-"}
+                </p>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {row.punto_entrega_direccion ?? "Recojo en tienda"} |{" "}
+                  {row.peso_total_kg.toFixed(2)} kg
+                </p>
+              </div>
+            )}
+          />
+        </TabsContent>
+
+        <TabsContent value="flota" className="space-y-5">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">
+                Choferes y Unidades Propias
+              </CardTitle>
+              <CardDescription>
+                Conductores y tractos habilitados para transporte privado.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ResponsiveDataGrid
+                data={data?.choferes ?? []}
+                columns={columnsChoferes}
+                getRowId={(row) => row.id}
+                isLoading={isLoading}
+                empty={{
+                  title: "Sin choferes registrados",
+                  description: "No hay conductores activos en la flota.",
+                }}
+                renderMobileCard={(row) => (
+                  <div className="space-y-1 text-xs">
+                    <p className="text-sm font-semibold">
+                      {row.nombres_conductor}
+                    </p>
+                    <p className="font-tabular text-[var(--text-secondary)]">
+                      Placa: {row.placa_tracto} | DNI: {row.dni_conductor} |
+                      Lic: {row.licencia_conducir}
+                    </p>
+                  </div>
+                )}
+              />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">
+                Agencias de Transporte Publico
+              </CardTitle>
+              <CardDescription>
+                Empresas autorizadas para envios a provincia o terceros.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ResponsiveDataGrid
+                data={data?.agencias ?? []}
+                columns={columnsAgencias}
+                getRowId={(row) => row.id}
+                isLoading={isLoading}
+                empty={{
+                  title: "Sin agencias registradas",
+                  description: "No hay agencias de transporte activas.",
+                }}
+                renderMobileCard={(row) => (
+                  <div className="space-y-1 text-xs">
+                    <p className="text-sm font-semibold">{row.razon_social}</p>
+                    <p className="font-tabular text-[var(--text-secondary)]">
+                      RUC: {row.ruc}
+                    </p>
+                    <p className="text-[var(--text-secondary)]">
+                      {row.direccion_agencia}
+                    </p>
+                  </div>
+                )}
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
