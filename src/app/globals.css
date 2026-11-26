@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: oklch(0.984 0.003 247.8);
+  --bg-surface: oklch(1 0 0);
+  --bg-muted: oklch(0.962 0.006 247.8);
+  --bg-subtle: oklch(0.928 0.011 255.5);
+
+  --text-primary: oklch(0.208 0.042 265.7);
+  --text-secondary: oklch(0.435 0.041 257.3);
+  --text-inverse: oklch(0.99 0.002 247.8);
+
+  --border-subtle: oklch(0.875 0.015 255.5);
+  --border-control: oklch(0.554 0.046 257.4);
+
+  /* Identidad corporativa Ferremax Industrial: Esmeralda (#0f766e / #0d9488), Slate Pizarra (#0f172a) y Ambar/Cobre (#b45309) */
+  --brand-primary: #0f766e;
+  --brand-primary-hover: #115e59;
+  --brand-primary-soft: #f0fdfa;
+  --brand-emerald: #0d9488;
+  --brand-slate: #0f172a;
+  --brand-amber: #b45309;
+  --brand-amber-hover: #92400e;
+  --brand-amber-soft: #fef3c7;
+
+  /* Tokens de barra lateral (Sidebar oscuro #0f172a + indicador #0d9488) */
+  --sidebar-bg: #0f172a;
+  --sidebar-fg: #f1f5f9;
+  --sidebar-muted: #cbd5e1;
+  --sidebar-border: #1e293b;
+  --sidebar-hover: #1e293b;
+  --sidebar-active: #0d9488;
+
+  /* Alias heredados mapeados a la nueva paleta corporativa */
+  --brand-crimson: var(--brand-primary);
+  --brand-crimson-hover: var(--brand-primary-hover);
+  --brand-crimson-soft: var(--brand-primary-soft);
+
+  --brand-steel: #0f172a;
+  --brand-steel-hover: #1e293b;
+  --brand-steel-soft: #f1f5f9;
+
+  /* Estados semanticos WCAG AA */
+  --status-success-bg: oklch(0.968 0.024 156);
+  --status-success-fg: oklch(0.378 0.098 156);
+  --status-success-border: oklch(0.596 0.145 156);
+
+  --status-warning-bg: oklch(0.975 0.032 84);
+  --status-warning-fg: oklch(0.415 0.118 68);
+  --status-warning-border: oklch(0.666 0.155 72);
+
+  --status-danger-bg: oklch(0.968 0.022 25);
+  --status-danger-fg: oklch(0.396 0.141 25);
+  --status-danger-border: oklch(0.577 0.215 27);
+
+  --focus-ring: #0f766e;
+  --radius-control: 0.5rem;
+  --radius-surface: 0.75rem;
+}
+
+@layer base {
+  html {
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans, ui-sans-serif, system-ui, -apple-system, sans-serif);
+    line-height: 1.5;
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Indicador de foco accesible para navegacion por teclado */
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+}
+
+.font-tabular {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.tap-target {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  @page {
+    size: auto;
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    min-height: auto !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 10pt !important;
+  }
+
+  th,
+  td {
+    border: 1px solid #334155 !important;
+    padding: 4pt 6pt !important;
+  }
+
+  tr,
+  section {
+    break-inside: avoid;
+  }
+}
