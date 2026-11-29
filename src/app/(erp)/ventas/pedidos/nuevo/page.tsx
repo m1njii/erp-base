@@ -8,8 +8,6 @@ import {
 import { EditorPedido } from "@/features/ventas-pedidos/components/EditorPedido";
 import { ErrorState } from "@/components/feedback/ErrorState";
 
-export const dynamic = "force-dynamic";
-
 function obtenerFechaHoyLima(): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Lima",

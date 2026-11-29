@@ -3,8 +3,6 @@ import { obtenerContextoOperativo } from "@/features/caja-tc/actions";
 import { listarStockPorZonasAction } from "@/features/almacen-zonas/actions";
 import { ZonificacionClient } from "./_components/ZonificacionClient";
 
-export const dynamic = "force-dynamic";
-
 export default async function AlmacenZonificacionPage() {
   const contextoRes = await obtenerContextoOperativo();
   if (!contextoRes.ok) {

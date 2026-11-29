@@ -425,7 +425,7 @@ export function AnularComprobanteClient({
         </div>
 
         <Link
-          href="/ventas"
+          href="/ventas/bandeja"
           className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />

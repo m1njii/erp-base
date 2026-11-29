@@ -6,8 +6,6 @@ import {
   type ImportacionRow,
 } from "./_components/ImportacionesClient";
 
-export const dynamic = "force-dynamic";
-
 export default async function ImportacionesPage() {
   const contextoRes = await obtenerContextoOperativo();
   if (!contextoRes.ok) {

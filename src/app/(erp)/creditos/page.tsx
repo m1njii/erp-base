@@ -4,8 +4,6 @@ import { buscarClientesAction } from "@/features/creditos-clientes/actions";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { CreditosClient } from "./_components/CreditosClient";
 
-export const dynamic = "force-dynamic";
-
 export default async function CreditosPage() {
   const contextoRes = await obtenerContextoOperativo();
   if (!contextoRes.ok) {

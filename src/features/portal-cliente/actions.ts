@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { crearClienteSupabaseServer } from "@/server/db/supabase-server";
 import { requerirSesion } from "@/server/security/sesion-actual";
+import { invalidarConteoPortalPendientes } from "@/server/cache/contexto-operativo-cache";
 import {
   asegurarSinClavesSensibles,
   ComprobanteDTOSchema,
@@ -412,6 +413,7 @@ export async function crearSolicitudPortalAction(
     return fallo(mapearErrorPostgres(errFetch));
   }
 
+  await invalidarConteoPortalPendientes();
   const dto = PedidoClientePortalDTOSchema.parse(pedidoRow);
   return exito(asegurarSinClavesSensibles("CLIENTE", dto));
 }

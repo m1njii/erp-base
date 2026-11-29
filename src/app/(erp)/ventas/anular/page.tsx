@@ -4,8 +4,6 @@ import { listarMaestrosPedidoAction } from "@/features/creditos-clientes/actions
 import { listarComprobantesYGuiasAction } from "@/features/facturacion-guias/actions";
 import { AnularComprobanteClient } from "./_components/AnularComprobanteClient";
 
-export const dynamic = "force-dynamic";
-
 export default async function AnularComprobantePage() {
   const contextoRes = await obtenerContextoOperativo();
   if (!contextoRes.ok) {

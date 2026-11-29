@@ -4,8 +4,6 @@ import { listarKardexAction } from "@/features/almacen-zonas/actions";
 import { listarCatalogoProductosAction } from "@/features/stock-catalogo/actions";
 import { KardexClient } from "./_components/KardexClient";
 
-export const dynamic = "force-dynamic";
-
 export default async function AlmacenKardexPage() {
   const contextoRes = await obtenerContextoOperativo();
   if (!contextoRes.ok) {

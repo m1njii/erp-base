@@ -3,8 +3,6 @@ import { obtenerContextoOperativo } from "@/features/caja-tc/actions";
 import { listarDespachosYFlotaAction } from "@/features/almacen-zonas/actions";
 import { DespachosClient } from "./_components/DespachosClient";
 
-export const dynamic = "force-dynamic";
-
 export default async function AlmacenDespachosPage() {
   const contextoRes = await obtenerContextoOperativo();
   if (!contextoRes.ok) {

@@ -112,8 +112,10 @@ export async function iniciarSesionAction(
   const redireccion =
     perfilDto.rol === "CLIENTE" ? "/portal/catalogo" : "/menu";
 
-  invalidarCacheSesionUsuario(perfilDto.id);
-  invalidarContextoOperativoPorUsuario(perfilDto.id);
+  await Promise.all([
+    invalidarCacheSesionUsuario(perfilDto.id),
+    invalidarContextoOperativoPorUsuario(perfilDto.id),
+  ]);
 
   return exito({ redireccion, perfil: perfilDto });
 }
@@ -208,7 +210,7 @@ export async function cambiarTiendaActivaAction(
     path: "/",
   });
 
-  invalidarContextoOperativoPorUsuario(sesion.usuarioId);
+  await invalidarContextoOperativoPorUsuario(sesion.usuarioId);
 
   return exito({
     almacenActivo,

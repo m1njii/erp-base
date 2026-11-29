@@ -3,8 +3,6 @@ import { obtenerContextoOperativo } from "@/features/caja-tc/actions";
 import { listarBandejaVentasAction } from "@/features/ventas-pedidos/actions";
 import { HerramientasClient } from "./_components/HerramientasClient";
 
-export const dynamic = "force-dynamic";
-
 export default async function AlmacenHerramientasPage() {
   const contextoRes = await obtenerContextoOperativo();
   if (!contextoRes.ok) {

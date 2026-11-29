@@ -446,9 +446,11 @@ export async function actualizarUsuarioAction(
     },
   });
 
-  invalidarCacheSesionUsuario(d.id);
-  invalidarContextoOperativoPorUsuario(d.id);
-  invalidarMaestrosPedidoCache();
+  await Promise.all([
+    invalidarCacheSesionUsuario(d.id),
+    invalidarContextoOperativoPorUsuario(d.id),
+    invalidarMaestrosPedidoCache(),
+  ]);
 
   return exito({
     id: actualizado.id as string,
@@ -553,9 +555,11 @@ export async function eliminarUsuarioAction(
     },
   });
 
-  invalidarCacheSesionUsuario(id);
-  invalidarContextoOperativoPorUsuario(id);
-  invalidarMaestrosPedidoCache();
+  await Promise.all([
+    invalidarCacheSesionUsuario(id),
+    invalidarContextoOperativoPorUsuario(id),
+    invalidarMaestrosPedidoCache(),
+  ]);
 
   return exito({ eliminadoId: id });
 }

@@ -48,7 +48,7 @@ const ACCESOS_RAPIDOS: AccesoRapido[] = [
     titulo: "Ventas / Pedidos",
     descripcion:
       "Bandeja comercial de ferreteria industrial, correlativos por sede y separaciones.",
-    href: "/ventas",
+    href: "/ventas/bandeja",
     roles: ["ADMIN", "VENDEDOR", "ALMACENERO", "CAJA_CREDITOS"],
     Icon: ShoppingBag,
   },

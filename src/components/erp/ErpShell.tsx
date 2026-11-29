@@ -3,6 +3,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -61,7 +62,7 @@ interface ModuloDirecto {
 
 const SUBRUTAS_VENTAS: SubRutaNav[] = [
   {
-    href: "/ventas",
+    href: "/ventas/bandeja",
     label: "Bandeja",
     roles: ["ADMIN", "VENDEDOR", "ALMACENERO", "CAJA_CREDITOS"],
     Icon: ShoppingCart,
@@ -201,6 +202,7 @@ export function ErpShell({
   const [modoQuery, setModoQuery] = useState<string | null>(null);
   const [ventasExpandido, setVentasExpandido] = useState(true);
   const [almacenExpandido, setAlmacenExpandido] = useState(true);
+  const prevPathnameRef = useRef(pathname);
 
   const { data: contexto } = useQuery({
     queryKey: queryKeys.contextoOperativo,
@@ -245,10 +247,13 @@ export function ErpShell({
     if (typeof window !== "undefined") {
       setModoQuery(new URLSearchParams(window.location.search).get("modo"));
     }
-    if (pathname.startsWith("/ventas")) {
+    const prevPath = prevPathnameRef.current;
+    prevPathnameRef.current = pathname;
+
+    if (!prevPath.startsWith("/ventas") && pathname.startsWith("/ventas")) {
       setVentasExpandido(true);
     }
-    if (pathname.startsWith("/almacen")) {
+    if (!prevPath.startsWith("/almacen") && pathname.startsWith("/almacen")) {
       setAlmacenExpandido(true);
     }
   }, [pathname]);
@@ -326,8 +331,8 @@ export function ErpShell({
     contexto.perfil.rol === "CAJA_CREDITOS";
 
   const esSubrutaVentasActiva = (href: string) => {
-    if (href === "/ventas") {
-      return pathname === "/ventas";
+    if (href === "/ventas/bandeja") {
+      return pathname === "/ventas/bandeja";
     }
     if (href === "/ventas/pedidos/nuevo?modo=separacion") {
       return (
@@ -388,11 +393,12 @@ export function ErpShell({
       {/* Arbol de navegacion */}
       <nav
         aria-label={esMovil ? "Navegacion movil ERP" : "Modulos del ERP"}
-        className="flex-1 overflow-y-auto px-3 py-3.5 space-y-1"
+        className="scrollbar-sidebar flex-1 overflow-y-auto px-3 py-3.5 space-y-1"
       >
         {/* Menu principal */}
         <Link
           href="/menu"
+          prefetch={true}
           aria-current={esRutaActiva("/menu") ? "page" : undefined}
           onClick={() => {
             if (esMovil) setMenuMovilAbierto(false);
@@ -417,61 +423,90 @@ export function ErpShell({
         {/* Grupo Ventas */}
         {subrutasVentasVisibles.length > 0 ? (
           <div className="pt-1">
-            <button
-              type="button"
-              onClick={() => setVentasExpandido((prev) => !prev)}
-              aria-expanded={ventasExpandido}
+            <div
               className={cn(
-                "flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer",
+                "flex min-h-11 w-full items-center justify-between rounded-md transition-colors",
                 pathname.startsWith("/ventas")
                   ? "text-teal-200 bg-slate-800/70"
                   : "text-slate-300 hover:bg-[var(--sidebar-hover)] hover:text-white"
               )}
             >
-              <span className="flex items-center gap-2.5">
+              <Link
+                href="/ventas"
+                prefetch={true}
+                aria-current={pathname === "/ventas" ? "page" : undefined}
+                onClick={() => {
+                  if (esMovil) setMenuMovilAbierto(false);
+                }}
+                className="flex min-h-11 flex-1 items-center gap-2.5 rounded-l-md px-3 py-2 text-left text-xs font-bold uppercase tracking-wider"
+              >
                 <ShoppingCart
                   className="h-4 w-4 shrink-0 text-[#0d9488]"
                   aria-hidden="true"
                 />
                 <span>Ventas</span>
-              </span>
-              <ChevronDown
-                className={cn(
-                  "h-4 w-4 shrink-0 transition-transform duration-150",
-                  ventasExpandido ? "rotate-180" : "rotate-0"
-                )}
-                aria-hidden="true"
-              />
-            </button>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setVentasExpandido((prev) => !prev)}
+                aria-expanded={ventasExpandido}
+                aria-label="Desplegar o contraer submenus de Ventas"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-r-md hover:bg-slate-700/60 cursor-pointer"
+              >
+                <ChevronDown
+                  className={cn(
+                    "h-4 w-4 shrink-0 transition-transform duration-150",
+                    ventasExpandido ? "rotate-180" : "rotate-0"
+                  )}
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
 
             {ventasExpandido ? (
               <div className="mt-1 space-y-0.5 pl-2">
                 {subrutasVentasVisibles.map((sub) => {
                   const SubIcon = sub.Icon;
                   const activo = esSubrutaVentasActiva(sub.href);
+                  const mostrarBadgePortal =
+                    sub.href === "/ventas/bandeja" &&
+                    contexto.pedidosPortalPendientesCount > 0;
                   return (
                     <Link
                       key={sub.href}
                       href={sub.href}
+                      prefetch={true}
                       aria-current={activo ? "page" : undefined}
                       onClick={() => {
                         if (esMovil) setMenuMovilAbierto(false);
                       }}
                       className={cn(
-                        "flex min-h-10 items-center gap-2.5 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors",
+                        "flex min-h-10 items-center justify-between gap-2 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors",
                         activo
                           ? "border-l-[3px] border-[#0d9488] bg-[#0d9488]/20 font-semibold text-white"
                           : "text-[var(--sidebar-muted)] hover:bg-[var(--sidebar-hover)] hover:text-white"
                       )}
                     >
-                      <SubIcon
-                        className={cn(
-                          "h-4 w-4 shrink-0",
-                          activo ? "text-[#2dd4bf]" : "text-slate-400"
-                        )}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">{sub.label}</span>
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <SubIcon
+                          className={cn(
+                            "h-4 w-4 shrink-0",
+                            activo ? "text-[#2dd4bf]" : "text-slate-400"
+                          )}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{sub.label}</span>
+                      </span>
+                      {mostrarBadgePortal ? (
+                        <span
+                          aria-label={`${contexto.pedidosPortalPendientesCount} solicitudes nuevas del portal`}
+                          className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-500 px-1.5 py-0.5 font-tabular text-[11px] font-bold leading-none text-slate-950"
+                        >
+                          {contexto.pedidosPortalPendientesCount > 99
+                            ? "99+"
+                            : contexto.pedidosPortalPendientesCount}
+                        </span>
+                      ) : null}
                     </Link>
                   );
                 })}
@@ -483,32 +518,45 @@ export function ErpShell({
         {/* Grupo Almacen */}
         {subrutasAlmacenVisibles.length > 0 ? (
           <div className="pt-1">
-            <button
-              type="button"
-              onClick={() => setAlmacenExpandido((prev) => !prev)}
-              aria-expanded={almacenExpandido}
+            <div
               className={cn(
-                "flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer",
+                "flex min-h-11 w-full items-center justify-between rounded-md transition-colors",
                 pathname.startsWith("/almacen")
                   ? "text-teal-200 bg-slate-800/70"
                   : "text-slate-300 hover:bg-[var(--sidebar-hover)] hover:text-white"
               )}
             >
-              <span className="flex items-center gap-2.5">
+              <Link
+                href="/almacen"
+                prefetch={true}
+                aria-current={pathname === "/almacen" ? "page" : undefined}
+                onClick={() => {
+                  if (esMovil) setMenuMovilAbierto(false);
+                }}
+                className="flex min-h-11 flex-1 items-center gap-2.5 rounded-l-md px-3 py-2 text-left text-xs font-bold uppercase tracking-wider"
+              >
                 <Package
                   className="h-4 w-4 shrink-0 text-[#0d9488]"
                   aria-hidden="true"
                 />
                 <span>Almacen</span>
-              </span>
-              <ChevronDown
-                className={cn(
-                  "h-4 w-4 shrink-0 transition-transform duration-150",
-                  almacenExpandido ? "rotate-180" : "rotate-0"
-                )}
-                aria-hidden="true"
-              />
-            </button>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setAlmacenExpandido((prev) => !prev)}
+                aria-expanded={almacenExpandido}
+                aria-label="Desplegar o contraer submenus de Almacen"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-r-md hover:bg-slate-700/60 cursor-pointer"
+              >
+                <ChevronDown
+                  className={cn(
+                    "h-4 w-4 shrink-0 transition-transform duration-150",
+                    almacenExpandido ? "rotate-180" : "rotate-0"
+                  )}
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
 
             {almacenExpandido ? (
               <div className="mt-1 space-y-0.5 pl-2">
@@ -519,6 +567,7 @@ export function ErpShell({
                     <Link
                       key={sub.href}
                       href={sub.href}
+                      prefetch={true}
                       aria-current={activo ? "page" : undefined}
                       onClick={() => {
                         if (esMovil) setMenuMovilAbierto(false);
@@ -555,6 +604,7 @@ export function ErpShell({
               <Link
                 key={item.id}
                 href={item.href}
+                prefetch={true}
                 aria-current={activo ? "page" : undefined}
                 onClick={() => {
                   if (esMovil) setMenuMovilAbierto(false);

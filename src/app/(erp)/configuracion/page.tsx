@@ -4,10 +4,9 @@ import {
   listarConfiguracionMaestrosAction,
   listarDespachosYFlotaAction,
 } from "@/features/almacen-zonas/actions";
+import { obtenerConfiguracionOperativaAction } from "@/features/configuracion-operativa/actions";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { ConfiguracionClient } from "./_components/ConfiguracionClient";
-
-export const dynamic = "force-dynamic";
 
 export default async function ConfiguracionPage() {
   const contextoRes = await obtenerContextoOperativo();
@@ -26,9 +25,12 @@ export default async function ConfiguracionPage() {
     );
   }
 
-  const [maestrosRes, flotaRes] = await Promise.all([
+  const [maestrosRes, flotaRes, configOperativaRes] = await Promise.all([
     listarConfiguracionMaestrosAction(),
     listarDespachosYFlotaAction(null),
+    rol === "ADMIN"
+      ? obtenerConfiguracionOperativaAction(contextoRes.datos.empresa.id)
+      : Promise.resolve(null),
   ]);
 
   const dataInicial = maestrosRes.ok
@@ -53,6 +55,11 @@ export default async function ConfiguracionPage() {
     <ConfiguracionClient
       contextoInicial={contextoRes.datos}
       dataInicial={dataInicial}
+      configOperativaInicial={
+        configOperativaRes && configOperativaRes.ok
+          ? configOperativaRes.datos
+          : null
+      }
       errorInicial={maestrosRes.ok ? null : maestrosRes.error.mensajeUsuario}
     />
   );

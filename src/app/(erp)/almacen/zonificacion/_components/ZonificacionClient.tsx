@@ -39,7 +39,6 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { cn } from "@/components/ui/cn";
-import { AlmacenSubnav } from "../../_components/AlmacenSubnav";
 
 export interface StockZonasData {
   almacenId: string | null;
@@ -331,7 +330,6 @@ export function ZonificacionClient({
 
   return (
     <div className="space-y-5">
-      <AlmacenSubnav />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>

@@ -3,8 +3,6 @@ import { obtenerContextoOperativo } from "@/features/caja-tc/actions";
 import { listarCatalogoProductosAction } from "@/features/stock-catalogo/actions";
 import { ProductosClient } from "./_components/ProductosClient";
 
-export const dynamic = "force-dynamic";
-
 export default async function AlmacenProductosPage() {
   const contextoRes = await obtenerContextoOperativo();
   if (!contextoRes.ok) {

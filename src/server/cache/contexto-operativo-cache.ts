@@ -1,91 +1,195 @@
-import type { ContextoOperativoDTO } from "@/server/security/redact";
+import { obtenerClienteSupabaseAdmin } from "@/server/db/supabase-admin";
+import {
+  AlmacenDTOSchema,
+  TcDTOSchema,
+  type AlmacenDTO,
+  type TcDTO,
+} from "@/server/security/redact";
+import {
+  CACHE_TAGS,
+  crearConsultaCacheada,
+  invalidarTagsCache,
+} from "@/server/cache/vercel-cache";
 
-const CONTEXTO_TTL_MS = 20_000;
-const MAX_CACHE_ENTRIES = 500;
-
-interface EntradaContextoCache {
-  data: ContextoOperativoDTO;
-  almacenId: string | null;
-  expiraEn: number;
+export interface DatosOperativosCompartidosCache {
+  empresa: {
+    id: string;
+    codigo: string;
+    ruc: string;
+    razon_social: string;
+    nombre_comercial: string | null;
+  };
+  todosAlmacenes: AlmacenDTO[];
+  cumpleanosHoy: Array<{
+    id: string;
+    nombres_completos: string;
+    codigo_empleado: string | null;
+  }>;
+  tcPorAlmacen: Record<string, TcDTO | null>;
+  cajaPorAlmacen: Record<
+    string,
+    {
+      id: string;
+      monto_apertura_pen: number;
+      estado: string;
+      abierta_en: string;
+    } | null
+  >;
+  portalPendientesPorAlmacen: Record<string, number>;
 }
 
-const globalForCache = globalThis as typeof globalThis & {
-  __erpContextoOperativoCache?: Map<string, EntradaContextoCache>;
-};
+async function consultarDatosOperativosCompartidos(
+  hoyLima: string
+): Promise<DatosOperativosCompartidosCache | null> {
+  const admin = obtenerClienteSupabaseAdmin();
+  const mesDiaHoy = hoyLima.slice(5); // MM-DD
 
-function getCacheStore(): Map<string, EntradaContextoCache> {
-  if (!globalForCache.__erpContextoOperativoCache) {
-    globalForCache.__erpContextoOperativoCache = new Map();
-  }
-  return globalForCache.__erpContextoOperativoCache;
-}
+  const [empresasRes, almacenesRes, personalRes, tcRes, cajaRes, portalRes] =
+    await Promise.all([
+      admin
+        .from("empresas")
+        .select("id, codigo, ruc, razon_social, nombre_comercial")
+        .eq("activo", true)
+        .order("codigo", { ascending: true })
+        .limit(1)
+        .single(),
+      admin
+        .from("locales_almacenes")
+        .select(
+          "id, empresa_id, codigo_tienda, codigo_subalmacen, nombre, direccion, ubigeo"
+        )
+        .eq("activo", true)
+        .order("codigo_tienda", { ascending: true }),
+      admin
+        .from("perfiles_usuario")
+        .select("id, nombres_completos, codigo_empleado, fecha_nacimiento")
+        .neq("rol", "CLIENTE")
+        .eq("activo", true),
+      admin
+        .from("tipos_cambio_diario")
+        .select(
+          "id, empresa_id, fecha, tc_sunat_compra, tc_sunat_venta, tc_tienda_venta, motivo_cambio, vigente, almacen_id"
+        )
+        .eq("vigente", true)
+        .order("fecha", { ascending: false })
+        .order("almacen_id", { ascending: false, nullsFirst: false }),
+      admin
+        .from("aperturas_caja")
+        .select("id, almacen_id, monto_apertura_pen, estado, abierta_en")
+        .eq("fecha", hoyLima)
+        .eq("estado", "ABIERTA")
+        .order("abierta_en", { ascending: false }),
+      admin
+        .from("pedidos")
+        .select("almacen_id")
+        .eq("origen_canal", "PORTAL_CLIENTE")
+        .in("estado", ["PENDIENTE_APROBACION", "PROFORMA"]),
+    ]);
 
-function buildKey(usuarioId: string, almacenActivoId: string | null): string {
-  return `${usuarioId}:${almacenActivoId ?? "DEFAULT"}`;
-}
-
-export function obtenerContextoOperativoCache(
-  usuarioId: string,
-  almacenActivoId: string | null
-): ContextoOperativoDTO | null {
-  const store = getCacheStore();
-  const key = buildKey(usuarioId, almacenActivoId);
-  const entry = store.get(key);
-  if (!entry) return null;
-
-  if (entry.expiraEn <= Date.now()) {
-    store.delete(key);
+  if (empresasRes.error || !empresasRes.data) {
     return null;
   }
 
-  return entry.data;
-}
+  const empresa = empresasRes.data;
+  const todosAlmacenes = !almacenesRes.error
+    ? (almacenesRes.data ?? []).map((a) => AlmacenDTOSchema.parse(a))
+    : [];
 
-export function guardarContextoOperativoCache(
-  usuarioId: string,
-  almacenActivoId: string | null,
-  data: ContextoOperativoDTO
-): void {
-  const store = getCacheStore();
-  if (store.size >= MAX_CACHE_ENTRIES) {
-    const ahora = Date.now();
-    for (const [k, v] of store.entries()) {
-      if (v.expiraEn <= ahora) {
-        store.delete(k);
-      }
-    }
-    if (store.size >= MAX_CACHE_ENTRIES) {
-      const oldestKey = store.keys().next().value;
-      if (oldestKey) store.delete(oldestKey);
+  const cumpleanosHoy = !personalRes.error
+    ? (personalRes.data ?? [])
+        .filter(
+          (p) =>
+            typeof p.fecha_nacimiento === "string" &&
+            p.fecha_nacimiento.slice(5) === mesDiaHoy
+        )
+        .map((p) => ({
+          id: p.id as string,
+          nombres_completos: p.nombres_completos as string,
+          codigo_empleado: (p.codigo_empleado as string | null) ?? null,
+        }))
+    : [];
+
+  const tcRows = (!tcRes.error ? tcRes.data ?? [] : []).filter(
+    (t) => t.empresa_id === empresa.id
+  );
+  const tcGlobal = tcRows.find((t) => !t.almacen_id) ?? null;
+  const tcPorAlmacen: Record<string, TcDTO | null> = {
+    DEFAULT: tcGlobal ? TcDTOSchema.parse(tcGlobal) : null,
+  };
+  for (const alm of todosAlmacenes) {
+    const especifico = tcRows.find((t) => t.almacen_id === alm.id) ?? tcGlobal;
+    tcPorAlmacen[alm.id] = especifico ? TcDTOSchema.parse(especifico) : null;
+  }
+
+  const cajaPorAlmacen: DatosOperativosCompartidosCache["cajaPorAlmacen"] = {};
+  for (const row of !cajaRes.error ? cajaRes.data ?? [] : []) {
+    const almId = row.almacen_id as string;
+    if (!cajaPorAlmacen[almId]) {
+      cajaPorAlmacen[almId] = {
+        id: row.id as string,
+        monto_apertura_pen: Number(row.monto_apertura_pen),
+        estado: row.estado as string,
+        abierta_en: row.abierta_en as string,
+      };
     }
   }
 
-  store.set(buildKey(usuarioId, almacenActivoId), {
-    data,
-    almacenId: data.almacenActivo?.id ?? almacenActivoId,
-    expiraEn: Date.now() + CONTEXTO_TTL_MS,
-  });
+  const portalPendientesPorAlmacen: Record<string, number> = {};
+  for (const row of !portalRes.error ? portalRes.data ?? [] : []) {
+    const almId = row.almacen_id as string;
+    portalPendientesPorAlmacen[almId] =
+      (portalPendientesPorAlmacen[almId] ?? 0) + 1;
+  }
+
+  return {
+    empresa,
+    todosAlmacenes,
+    cumpleanosHoy,
+    tcPorAlmacen,
+    cajaPorAlmacen,
+    portalPendientesPorAlmacen,
+  };
 }
 
-export function invalidarContextoOperativoPorUsuario(usuarioId: string): void {
-  const store = getCacheStore();
-  const prefix = `${usuarioId}:`;
-  for (const key of store.keys()) {
-    if (key.startsWith(prefix)) {
-      store.delete(key);
-    }
+export const obtenerDatosOperativosCompartidosCached = crearConsultaCacheada(
+  consultarDatosOperativosCompartidos,
+  ["datos-operativos-compartidos"],
+  {
+    tags: [
+      CACHE_TAGS.CONTEXTO_OPERATIVO,
+      CACHE_TAGS.EMPRESAS,
+      CACHE_TAGS.ALMACENES,
+      CACHE_TAGS.TC,
+      CACHE_TAGS.CAJA,
+      CACHE_TAGS.PORTAL_PENDIENTES,
+    ],
+    revalidateSeconds: 30,
   }
+);
+
+export async function invalidarContextoOperativoPorUsuario(
+  usuarioId: string
+): Promise<void> {
+  await invalidarTagsCache([
+    CACHE_TAGS.CONTEXTO_OPERATIVO,
+    CACHE_TAGS.perfil(usuarioId),
+  ]);
 }
 
-export function invalidarContextoOperativoPorAlmacen(almacenId: string): void {
-  const store = getCacheStore();
-  for (const [key, entry] of store.entries()) {
-    if (
-      entry.almacenId === almacenId ||
-      entry.data.almacenActivo?.id === almacenId ||
-      key.endsWith(`:${almacenId}`)
-    ) {
-      store.delete(key);
-    }
-  }
+export async function invalidarContextoOperativoPorAlmacen(
+  almacenId: string
+): Promise<void> {
+  await invalidarTagsCache([
+    CACHE_TAGS.CONTEXTO_OPERATIVO,
+    CACHE_TAGS.TC,
+    CACHE_TAGS.CAJA,
+    CACHE_TAGS.almacen(almacenId),
+  ]);
+}
+
+export async function invalidarConteoPortalPendientes(): Promise<void> {
+  await invalidarTagsCache([
+    CACHE_TAGS.PORTAL_PENDIENTES,
+    CACHE_TAGS.CONTEXTO_OPERATIVO,
+  ]);
 }

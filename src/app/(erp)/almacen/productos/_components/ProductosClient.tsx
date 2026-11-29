@@ -35,7 +35,6 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/components/ui/cn";
-import { AlmacenSubnav } from "../../_components/AlmacenSubnav";
 
 type ModoBusqueda = "GENERAL" | "CODIGO" | "CATEGORIA" | "MEDIDAS";
 
@@ -747,7 +746,6 @@ export function ProductosClient({
 
   return (
     <div className="space-y-5">
-      <AlmacenSubnav />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>

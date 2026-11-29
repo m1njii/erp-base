@@ -1,7 +1,12 @@
-import { createHash } from "node:crypto";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { crearClienteSupabaseServer } from "@/server/db/supabase-server";
+import { obtenerClienteSupabaseAdmin } from "@/server/db/supabase-admin";
+import {
+  CACHE_TAGS,
+  crearConsultaCacheada,
+  invalidarTagsCache,
+} from "@/server/cache/vercel-cache";
 import {
   PerfilPublicoDTOSchema,
   type PerfilPublicoDTO,
@@ -11,69 +16,56 @@ import { exito, fallo, type Resultado } from "@/lib/resultado";
 
 export const COOKIE_TIENDA_ACTIVA = "erp_tienda_activa_id";
 
-const SESION_CACHE_TTL_MS = 30_000;
-const SESION_CACHE_MAX_SIZE = 500;
+async function consultarPerfilUsuarioPorId(
+  usuarioId: string
+): Promise<PerfilPublicoDTO | null> {
+  const admin = obtenerClienteSupabaseAdmin();
+  const { data: perfilRaw, error: perfilError } = await admin
+    .from("perfiles_usuario")
+    .select(
+      "id, codigo_empleado, username, email_login, nombres_completos, rol, empresa_defecto_id, almacen_defecto_id, almacenes_autorizados, cliente_id, activo"
+    )
+    .eq("id", usuarioId)
+    .single();
 
-interface EntradaSesionCache {
-  usuarioId: string;
-  perfil: PerfilPublicoDTO;
-  expiraEn: number;
-}
-
-const globalForSesionCache = globalThis as typeof globalThis & {
-  __erpSesionActualCache?: Map<string, EntradaSesionCache>;
-};
-
-function getSesionCache(): Map<string, EntradaSesionCache> {
-  if (!globalForSesionCache.__erpSesionActualCache) {
-    globalForSesionCache.__erpSesionActualCache = new Map();
+  if (perfilError || !perfilRaw || !perfilRaw.activo) {
+    return null;
   }
-  return globalForSesionCache.__erpSesionActualCache;
+
+  return PerfilPublicoDTOSchema.parse(perfilRaw);
 }
 
-function hashAuthCookies(
-  cookiesList: Array<{ name: string; value: string }>
-): string | null {
-  const authCookies = cookiesList
-    .filter((c) => c.name.startsWith("sb-") && c.name.includes("-auth-token"))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  if (authCookies.length === 0) return null;
-  const raw = authCookies.map((c) => `${c.name}=${c.value}`).join("|");
-  return createHash("sha256").update(raw).digest("hex");
-}
-
-function guardarSesionCache(key: string, entry: EntradaSesionCache): void {
-  const cacheStore = getSesionCache();
-  if (cacheStore.size >= SESION_CACHE_MAX_SIZE) {
-    const ahora = Date.now();
-    for (const [k, v] of cacheStore.entries()) {
-      if (v.expiraEn <= ahora) {
-        cacheStore.delete(k);
-      }
+const obtenerPerfilUsuarioCached = (usuarioId: string) =>
+  crearConsultaCacheada(
+    consultarPerfilUsuarioPorId,
+    ["perfil-usuario", usuarioId],
+    {
+      tags: [CACHE_TAGS.PERFILES, CACHE_TAGS.perfil(usuarioId)],
+      revalidateSeconds: 60,
     }
-    if (cacheStore.size >= SESION_CACHE_MAX_SIZE) {
-      const oldestKey = cacheStore.keys().next().value;
-      if (oldestKey) cacheStore.delete(oldestKey);
-    }
-  }
-  cacheStore.set(key, entry);
-}
+  )(usuarioId);
 
-export function invalidarCacheSesionUsuario(usuarioId: string): void {
-  const cacheStore = getSesionCache();
-  for (const [k, v] of cacheStore.entries()) {
-    if (v.usuarioId === usuarioId) {
-      cacheStore.delete(k);
-    }
-  }
+export async function invalidarCacheSesionUsuario(
+  usuarioId: string
+): Promise<void> {
+  await invalidarTagsCache([
+    CACHE_TAGS.PERFILES,
+    CACHE_TAGS.perfil(usuarioId),
+    CACHE_TAGS.CONTEXTO_OPERATIVO,
+  ]);
 }
 
 export async function invalidarCacheSesionActual(): Promise<void> {
-  const cookieStore = await cookies();
-  const key = hashAuthCookies(cookieStore.getAll());
-  if (key) {
-    getSesionCache().delete(key);
+  try {
+    const supabase = await crearClienteSupabaseServer();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user?.id) {
+      await invalidarCacheSesionUsuario(user.id);
+    }
+  } catch {
+    // Ignorar si ya no hay sesion activa
   }
 }
 
@@ -86,24 +78,6 @@ export interface SesionActual {
 
 const obtenerIdentidadYPerfilMemo = cache(
   async (): Promise<{ usuarioId: string; perfil: PerfilPublicoDTO } | null> => {
-    const cookieStore = await cookies();
-    const cacheKey = hashAuthCookies(cookieStore.getAll());
-
-    if (!cacheKey) {
-      return null;
-    }
-
-    const cached = getSesionCache().get(cacheKey);
-    if (cached && cached.expiraEn > Date.now()) {
-      return {
-        usuarioId: cached.usuarioId,
-        perfil: cached.perfil,
-      };
-    }
-    if (cached) {
-      getSesionCache().delete(cacheKey);
-    }
-
     const supabase = await crearClienteSupabaseServer();
     const {
       data: { user },
@@ -114,25 +88,10 @@ const obtenerIdentidadYPerfilMemo = cache(
       return null;
     }
 
-    const { data: perfilRaw, error: perfilError } = await supabase
-      .from("perfiles_usuario")
-      .select(
-        "id, codigo_empleado, username, email_login, nombres_completos, rol, empresa_defecto_id, almacen_defecto_id, almacenes_autorizados, cliente_id, activo"
-      )
-      .eq("id", user.id)
-      .single();
-
-    if (perfilError || !perfilRaw || !perfilRaw.activo) {
+    const perfil = await obtenerPerfilUsuarioCached(user.id);
+    if (!perfil) {
       return null;
     }
-
-    const perfil = PerfilPublicoDTOSchema.parse(perfilRaw);
-
-    guardarSesionCache(cacheKey, {
-      usuarioId: user.id,
-      perfil,
-      expiraEn: Date.now() + SESION_CACHE_TTL_MS,
-    });
 
     return {
       usuarioId: user.id,

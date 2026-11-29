@@ -4,8 +4,6 @@ import { listarConfiguracionMaestrosAction } from "@/features/almacen-zonas/acti
 import { listarCatalogoProductosAction } from "@/features/stock-catalogo/actions";
 import { MovimientosClient } from "./_components/MovimientosClient";
 
-export const dynamic = "force-dynamic";
-
 export default async function AlmacenMovimientosPage() {
   const contextoRes = await obtenerContextoOperativo();
   if (!contextoRes.ok) {

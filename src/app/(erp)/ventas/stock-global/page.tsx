@@ -3,8 +3,6 @@ import { obtenerContextoOperativo } from "@/features/caja-tc/actions";
 import { buscarStockGlobalAction } from "@/features/stock-catalogo/actions";
 import { StockGlobalClient } from "./_components/StockGlobalClient";
 
-export const dynamic = "force-dynamic";
-
 export default async function StockGlobalPage({
   searchParams,
 }: {

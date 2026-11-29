@@ -719,7 +719,7 @@ export function EditorPedido({
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <Link
-                href="/ventas"
+                href="/ventas/bandeja"
                 className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-2.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />

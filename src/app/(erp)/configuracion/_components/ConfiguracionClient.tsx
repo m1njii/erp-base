@@ -9,6 +9,7 @@ import {
   listarDespachosYFlotaAction,
 } from "@/features/almacen-zonas/actions";
 import type { UsuarioConfigDTO } from "@/features/usuarios/actions";
+import type { ConfiguracionOperativaDTO } from "@/lib/validaciones/configuracion-operativa";
 import type { AlmacenDTO, ContextoOperativoDTO } from "@/server/security/redact";
 import { ResponsiveDataGrid } from "@/components/data-display/ResponsiveDataGrid";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +25,7 @@ import type {
   AgenciaFlotaDTO,
   ChoferFlotaDTO,
 } from "../../almacen/despachos/_components/DespachosClient";
+import { ParametrosOperativosManager } from "./ParametrosOperativosManager";
 import {
   UsuariosManager,
   type ClienteBasicoDTO,
@@ -76,10 +78,12 @@ export interface MaestrosConfigData {
 export function ConfiguracionClient({
   contextoInicial,
   dataInicial,
+  configOperativaInicial,
   errorInicial,
 }: {
   contextoInicial: ContextoOperativoDTO;
   dataInicial: MaestrosConfigData;
+  configOperativaInicial?: ConfiguracionOperativaDTO | null;
   errorInicial: string | null;
 }) {
   const queryClient = useQueryClient();
@@ -385,6 +389,11 @@ export function ConfiguracionClient({
               Usuarios ({data?.usuarios.length ?? 0})
             </TabsTrigger>
           ) : null}
+          {esAdmin ? (
+            <TabsTrigger value="parametros">
+              Parametros / Modulos
+            </TabsTrigger>
+          ) : null}
         </TabsList>
 
         <TabsContent value="empresas">
@@ -549,6 +558,17 @@ export function ConfiguracionClient({
                 });
                 await refetch();
               }}
+            />
+          </TabsContent>
+        ) : null}
+
+        {esAdmin ? (
+          <TabsContent value="parametros">
+            <ParametrosOperativosManager
+              empresas={data?.empresas ?? [contextoInicial.empresa]}
+              empresaInicialId={contextoInicial.empresa.id}
+              configInicial={configOperativaInicial ?? null}
+              usuarios={data?.usuarios ?? []}
             />
           </TabsContent>
         ) : null}

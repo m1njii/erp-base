@@ -22,7 +22,6 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { AlmacenSubnav } from "../../_components/AlmacenSubnav";
 
 export interface ProductoFiltroOption {
   id: string;
@@ -361,7 +360,6 @@ export function KardexClient({
 
   return (
     <div className="space-y-5">
-      <AlmacenSubnav />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>

@@ -5,8 +5,6 @@ import {
 } from "@/features/caja-tc/actions";
 import { CajaInicialClient } from "./_components/CajaInicialClient";
 
-export const dynamic = "force-dynamic";
-
 function obtenerFechaHoyLima(): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Lima",

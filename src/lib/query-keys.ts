@@ -21,4 +21,6 @@ export const queryKeys = {
   portalMisPedidos: ["portal-mis-pedidos"] as const,
   portalCatalogo: (filtros?: Record<string, unknown>) =>
     ["portal-catalogo", filtros ?? {}] as const,
+  configuracionOperativa: (empresaId?: string) =>
+    ["configuracion-operativa", empresaId ?? "default"] as const,
 } as const;

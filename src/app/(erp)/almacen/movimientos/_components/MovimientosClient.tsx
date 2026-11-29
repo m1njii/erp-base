@@ -27,7 +27,6 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { AlmacenSubnav } from "../../_components/AlmacenSubnav";
 
 type TipoOperacionForm =
   | "NOTA_INGRESO"
@@ -333,7 +332,6 @@ export function MovimientosClient({
 
   return (
     <div className="space-y-5">
-      <AlmacenSubnav />
 
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-crimson)]">

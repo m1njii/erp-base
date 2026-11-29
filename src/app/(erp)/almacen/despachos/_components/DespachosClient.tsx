@@ -35,7 +35,6 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
-import { AlmacenSubnav } from "../../_components/AlmacenSubnav";
 
 export interface GuiaDespachoItem {
   guia: GuiaRemisionDTO;
@@ -458,7 +457,6 @@ export function DespachosClient({
 
   return (
     <div className="space-y-5">
-      <AlmacenSubnav />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>

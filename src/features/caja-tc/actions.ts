@@ -1,12 +1,11 @@
 "use server";
 
+import { cache } from "react";
 import { crearClienteSupabaseServer } from "@/server/db/supabase-server";
 import { requerirSesion } from "@/server/security/sesion-actual";
 import {
-  AlmacenDTOSchema,
   AperturaCajaDTOSchema,
   ContextoOperativoDTOSchema,
-  TcDTOSchema,
   TcHistoricoDTOSchema,
   type AperturaCajaDTO,
   type ContextoOperativoDTO,
@@ -25,10 +24,9 @@ import {
   type Resultado,
 } from "@/lib/resultado";
 import {
-  guardarContextoOperativoCache,
   invalidarContextoOperativoPorAlmacen,
   invalidarContextoOperativoPorUsuario,
-  obtenerContextoOperativoCache,
+  obtenerDatosOperativosCompartidosCached,
 } from "@/server/cache/contexto-operativo-cache";
 
 function obtenerFechaHoyLima(): string {
@@ -37,156 +35,74 @@ function obtenerFechaHoyLima(): string {
   }).format(new Date());
 }
 
+const obtenerContextoOperativoMemo = cache(
+  async (): Promise<Resultado<ContextoOperativoDTO>> => {
+    const sesionRes = await requerirSesion([
+      "ADMIN",
+      "VENDEDOR",
+      "ALMACENERO",
+      "CAJA_CREDITOS",
+    ]);
+    if (!sesionRes.ok) return sesionRes;
+
+    const sesion = sesionRes.datos;
+    const hoyLima = obtenerFechaHoyLima();
+    const compartidos = await obtenerDatosOperativosCompartidosCached(hoyLima);
+
+    if (!compartidos) {
+      return fallo({
+        codigo: "ERROR_INTERNO",
+        mensajeUsuario: "No se pudo cargar la configuracion de empresa activa.",
+        reintentable: true,
+      });
+    }
+
+    const almacenesAutorizados =
+      sesion.rol === "ADMIN"
+        ? compartidos.todosAlmacenes
+        : compartidos.todosAlmacenes.filter((a) =>
+            sesion.perfil.almacenes_autorizados.includes(a.id)
+          );
+
+    const almacenActivo =
+      almacenesAutorizados.find((a) => a.id === sesion.almacenActivoId) ??
+      almacenesAutorizados[0] ??
+      null;
+
+    const tcVigente = almacenActivo
+      ? compartidos.tcPorAlmacen[almacenActivo.id] ??
+        compartidos.tcPorAlmacen.DEFAULT ??
+        null
+      : compartidos.tcPorAlmacen.DEFAULT ?? null;
+
+    const aperturaCajaHoy = almacenActivo
+      ? compartidos.cajaPorAlmacen[almacenActivo.id] ?? null
+      : null;
+
+    const pedidosPortalPendientesCount = almacenesAutorizados.reduce(
+      (acc, alm) => acc + (compartidos.portalPendientesPorAlmacen[alm.id] ?? 0),
+      0
+    );
+
+    const dto = ContextoOperativoDTOSchema.parse({
+      perfil: sesion.perfil,
+      empresa: compartidos.empresa,
+      almacenActivo,
+      almacenesAutorizados,
+      tcVigente,
+      aperturaCajaHoy,
+      cumpleanosHoy: compartidos.cumpleanosHoy,
+      pedidosPortalPendientesCount,
+    });
+
+    return exito(dto);
+  }
+);
+
 export async function obtenerContextoOperativo(): Promise<
   Resultado<ContextoOperativoDTO>
 > {
-  const sesionRes = await requerirSesion([
-    "ADMIN",
-    "VENDEDOR",
-    "ALMACENERO",
-    "CAJA_CREDITOS",
-  ]);
-  if (!sesionRes.ok) return sesionRes;
-
-  const sesion = sesionRes.datos;
-  const cached = obtenerContextoOperativoCache(
-    sesion.usuarioId,
-    sesion.almacenActivoId
-  );
-  if (cached) {
-    return exito(cached);
-  }
-
-  const supabase = await crearClienteSupabaseServer();
-  const hoyLima = obtenerFechaHoyLima();
-  const mesDiaHoy = hoyLima.slice(5); // MM-DD
-
-  const [empresasRes, almacenesRes, personalRes] = await Promise.allSettled([
-    supabase
-      .from("empresas")
-      .select("id, codigo, ruc, razon_social, nombre_comercial")
-      .eq("activo", true)
-      .order("codigo", { ascending: true })
-      .limit(1)
-      .single(),
-    supabase
-      .from("locales_almacenes")
-      .select(
-        "id, empresa_id, codigo_tienda, codigo_subalmacen, nombre, direccion, ubigeo"
-      )
-      .eq("activo", true)
-      .order("codigo_tienda", { ascending: true }),
-    supabase
-      .from("perfiles_usuario")
-      .select("id, nombres_completos, codigo_empleado, fecha_nacimiento")
-      .neq("rol", "CLIENTE")
-      .eq("activo", true),
-  ]);
-
-  if (empresasRes.status === "rejected" || empresasRes.value.error || !empresasRes.value.data) {
-    return fallo({
-      codigo: "ERROR_INTERNO",
-      mensajeUsuario: "No se pudo cargar la configuracion de empresa activa.",
-      reintentable: true,
-    });
-  }
-
-  const empresa = empresasRes.value.data;
-
-  const todosAlmacenes =
-    almacenesRes.status === "fulfilled" && !almacenesRes.value.error
-      ? (almacenesRes.value.data ?? []).map((a) => AlmacenDTOSchema.parse(a))
-      : [];
-
-  const almacenesAutorizados =
-    sesion.rol === "ADMIN"
-      ? todosAlmacenes
-      : todosAlmacenes.filter((a) =>
-          sesion.perfil.almacenes_autorizados.includes(a.id)
-        );
-
-  const almacenActivo =
-    almacenesAutorizados.find((a) => a.id === sesion.almacenActivoId) ??
-    almacenesAutorizados[0] ??
-    null;
-
-  const [tcRes, cajaRes] = await Promise.allSettled([
-    supabase
-      .from("tipos_cambio_diario")
-      .select(
-        "id, fecha, tc_sunat_compra, tc_sunat_venta, tc_tienda_venta, motivo_cambio, vigente, almacen_id"
-      )
-      .eq("empresa_id", empresa.id)
-      .eq("vigente", true)
-      .or(
-        almacenActivo
-          ? `almacen_id.eq.${almacenActivo.id},almacen_id.is.null`
-          : "almacen_id.is.null"
-      )
-      .order("fecha", { ascending: false })
-      .order("almacen_id", { ascending: false, nullsFirst: false })
-      .limit(1)
-      .maybeSingle(),
-    almacenActivo
-      ? supabase
-          .from("aperturas_caja")
-          .select("id, monto_apertura_pen, estado, abierta_en")
-          .eq("almacen_id", almacenActivo.id)
-          .eq("fecha", hoyLima)
-          .eq("estado", "ABIERTA")
-          .order("abierta_en", { ascending: false })
-          .limit(1)
-          .maybeSingle()
-      : Promise.resolve({ data: null, error: null }),
-  ]);
-
-  const tcVigente =
-    tcRes.status === "fulfilled" && tcRes.value.data
-      ? TcDTOSchema.parse(tcRes.value.data)
-      : null;
-
-  const aperturaCajaHoy =
-    cajaRes.status === "fulfilled" && cajaRes.value.data
-      ? {
-          id: cajaRes.value.data.id as string,
-          monto_apertura_pen: Number(cajaRes.value.data.monto_apertura_pen),
-          estado: cajaRes.value.data.estado as string,
-          abierta_en: cajaRes.value.data.abierta_en as string,
-        }
-      : null;
-
-  const cumpleanosHoy =
-    personalRes.status === "fulfilled" && !personalRes.value.error
-      ? (personalRes.value.data ?? [])
-          .filter(
-            (p) =>
-              typeof p.fecha_nacimiento === "string" &&
-              p.fecha_nacimiento.slice(5) === mesDiaHoy
-          )
-          .map((p) => ({
-            id: p.id as string,
-            nombres_completos: p.nombres_completos as string,
-            codigo_empleado: (p.codigo_empleado as string | null) ?? null,
-          }))
-      : [];
-
-  const dto = ContextoOperativoDTOSchema.parse({
-    perfil: sesion.perfil,
-    empresa,
-    almacenActivo,
-    almacenesAutorizados,
-    tcVigente,
-    aperturaCajaHoy,
-    cumpleanosHoy,
-  });
-
-  guardarContextoOperativoCache(
-    sesion.usuarioId,
-    sesion.almacenActivoId,
-    dto
-  );
-
-  return exito(dto);
+  return obtenerContextoOperativoMemo();
 }
 
 export async function guardarAperturaCajaTcAction(
@@ -225,8 +141,10 @@ export async function guardarAperturaCajaTcAction(
     return fallo(mapearErrorPostgres(error));
   }
 
-  invalidarContextoOperativoPorAlmacen(d.almacenId);
-  invalidarContextoOperativoPorUsuario(sesionRes.datos.usuarioId);
+  await Promise.all([
+    invalidarContextoOperativoPorAlmacen(d.almacenId),
+    invalidarContextoOperativoPorUsuario(sesionRes.datos.usuarioId),
+  ]);
 
   return exito(
     AperturaCajaDTOSchema.parse({

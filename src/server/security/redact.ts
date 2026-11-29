@@ -109,6 +109,7 @@ export const ContextoOperativoDTOSchema = z
         })
         .strip()
     ),
+    pedidosPortalPendientesCount: z.coerce.number().int().min(0).default(0),
   })
   .strip();
 

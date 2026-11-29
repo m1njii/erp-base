@@ -7,8 +7,6 @@ import {
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { BitacoraClient } from "./_components/BitacoraClient";
 
-export const dynamic = "force-dynamic";
-
 export default async function BitacoraPage() {
   const contextoRes = await obtenerContextoOperativo();
   if (!contextoRes.ok) {
