@@ -516,11 +516,11 @@ BEGIN
   INSERT INTO public.importaciones_transito (
     empresa_id, codigo_carpeta, proveedor_exterior, numero_invoice_ci,
     almacen_destino_id, fecha_embarque, fecha_arribo_estimada, estado,
-    certificado_produce_nro, certificado_e4_nro, items_viajando, costos_importacion_privado
+    certificado_homologacion_nro, certificado_tecnico_nro, items_viajando, costos_importacion_privado
   ) VALUES (
     v_empresa_id, 'IMP-2026-041', 'HONDA POWER EQUIPMENT & SCHULZ COMPRESSORES', 'CI-FMX-2026-4410',
     v_alm_ate, CURRENT_DATE - INTERVAL '16 days', CURRENT_DATE + INTERVAL '11 days', 'VIAJANDO',
-    'PRODUCE-IND-2026-7120', 'DIGESA-IND-8812',
+    'HOM-IND-2026-7120', 'TEC-IND-8812',
     jsonb_build_array(
       jsonb_build_object('producto_id', v_p5_generador,  'codigo', '20200201', 'cantidad', 12, 'descripcion', 'GENERADOR ELECTRICO INVERTER 5500W GASOLINA HONDA'),
       jsonb_build_object('producto_id', v_p6_compresora, 'codigo', '20200202', 'cantidad', 10, 'descripcion', 'COMPRESORA DE AIRE INDUSTRIAL 100L 3HP 220V SCHULZ')
