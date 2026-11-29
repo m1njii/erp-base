@@ -302,6 +302,7 @@ export function EditorPedido({
   const [clientesSugeridos, setClientesSugeridos] = useState<
     ClienteMaestroDTO[]
   >([]);
+  const [cargandoClientes, setCargandoClientes] = useState(false);
   const [dropdownClientesAbierto, setDropdownClientesAbierto] = useState(false);
   const clienteBoxRef = useRef<HTMLDivElement>(null);
 
@@ -384,6 +385,7 @@ export function EditorPedido({
   const [productosSugeridos, setProductosSugeridos] = useState<
     ProductoStockGlobalDTO[]
   >([]);
+  const [cargandoProductos, setCargandoProductos] = useState(false);
   const [dropdownProductosAbierto, setDropdownProductosAbierto] =
     useState(false);
   const productoBoxRef = useRef<HTMLDivElement>(null);
@@ -464,28 +466,46 @@ export function EditorPedido({
   // Busqueda de clientes debounced
   useEffect(() => {
     if (!dropdownClientesAbierto) return;
+    let cancelado = false;
+    setCargandoClientes(true);
     const t = window.setTimeout(async () => {
-      const res = await buscarClientesAction(busquedaCliente.trim());
-      if (res.ok) {
-        setClientesSugeridos(res.datos);
+      try {
+        const res = await buscarClientesAction(busquedaCliente.trim());
+        if (!cancelado && res.ok) {
+          setClientesSugeridos(res.datos);
+        }
+      } finally {
+        if (!cancelado) setCargandoClientes(false);
       }
     }, 200);
-    return () => window.clearTimeout(t);
+    return () => {
+      cancelado = true;
+      window.clearTimeout(t);
+    };
   }, [busquedaCliente, dropdownClientesAbierto]);
 
   // Busqueda de productos debounced
   useEffect(() => {
     if (!dropdownProductosAbierto) return;
+    let cancelado = false;
+    setCargandoProductos(true);
     const t = window.setTimeout(async () => {
-      const res = await buscarStockGlobalAction(
-        busquedaProducto.trim(),
-        almacenId || null
-      );
-      if (res.ok) {
-        setProductosSugeridos(res.datos.productos);
+      try {
+        const res = await buscarStockGlobalAction(
+          busquedaProducto.trim(),
+          almacenId || null
+        );
+        if (!cancelado && res.ok) {
+          setProductosSugeridos(res.datos.productos);
+        }
+      } finally {
+        if (!cancelado) setCargandoProductos(false);
       }
     }, 200);
-    return () => window.clearTimeout(t);
+    return () => {
+      cancelado = true;
+      window.clearTimeout(t);
+    };
   }, [busquedaProducto, dropdownProductosAbierto, almacenId]);
 
   const seleccionarCliente = (cli: ClienteMaestroDTO) => {
@@ -1248,7 +1268,7 @@ export function EditorPedido({
               <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
                 Cliente (RUC / DNI / Razon Social) *
               </label>
-              <div ref={clienteBoxRef} className="relative z-40">
+              <div ref={clienteBoxRef} className="relative">
                 <div className="flex gap-2">
                   <div className="relative flex-1">
                     <Search
@@ -1286,8 +1306,12 @@ export function EditorPedido({
                 </div>
 
                 {dropdownClientesAbierto && editable ? (
-                  <div className="absolute left-0 right-12 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-lg border border-[var(--border-control)] bg-[var(--bg-surface)] shadow-xl divide-y divide-[var(--border-subtle)]">
-                    {clientesSugeridos.length === 0 ? (
+                  <div className="absolute left-0 right-12 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-lg border border-[var(--border-control)] bg-[var(--bg-surface)] shadow-xl divide-y divide-[var(--border-subtle)]">
+                    {cargandoClientes ? (
+                      <p className="p-3 text-xs text-[var(--text-secondary)]">
+                        Cargando clientes...
+                      </p>
+                    ) : clientesSugeridos.length === 0 ? (
                       <p className="p-3 text-xs text-[var(--text-secondary)]">
                         No se encontraron clientes. Use + para crear uno nuevo.
                       </p>
@@ -1711,7 +1735,7 @@ export function EditorPedido({
             </CardTitle>
 
             {editable ? (
-              <div ref={productoBoxRef} className="relative z-40 w-full md:max-w-md">
+              <div ref={productoBoxRef} className="relative w-full md:max-w-md">
                 <Search
                   className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]"
                   aria-hidden="true"
@@ -1728,8 +1752,12 @@ export function EditorPedido({
                 />
 
                 {dropdownProductosAbierto ? (
-                  <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-lg border border-[var(--border-control)] bg-[var(--bg-surface)] shadow-xl divide-y divide-[var(--border-subtle)]">
-                    {productosSugeridos.length === 0 ? (
+                  <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-lg border border-[var(--border-control)] bg-[var(--bg-surface)] shadow-xl divide-y divide-[var(--border-subtle)]">
+                    {cargandoProductos ? (
+                      <p className="p-3 text-xs text-[var(--text-secondary)]">
+                        Cargando productos...
+                      </p>
+                    ) : productosSugeridos.length === 0 ? (
                       <p className="p-3 text-xs text-[var(--text-secondary)]">
                         Sin productos encontrados.
                       </p>

@@ -689,7 +689,7 @@ export function ErpShell({
       {/* Sidebar fijo en escritorio (>= 1024px) */}
       <aside
         aria-label="Barra lateral de navegacion"
-        className="no-print hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-64 lg:flex-col border-r border-[var(--sidebar-border)] shadow-sm"
+        className="no-print hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-64 lg:flex-col border-r border-[var(--sidebar-border)] shadow-sm"
       >
         {renderContenidoSidebar(false)}
       </aside>
@@ -719,7 +719,7 @@ export function ErpShell({
       {/* Columna de contenido principal */}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-64">
         {/* Barra Superior Compacta de Contexto Operativo */}
-        <header className="no-print sticky top-0 z-20 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs">
+        <header className="no-print sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs">
           <div className="mx-auto flex max-w-[1440px] flex-col gap-2 px-3 py-2 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
             {/* Movil: boton hamburguesa + marca + selector sede */}
             <div className="flex items-center justify-between gap-2 lg:justify-start">
