@@ -21,11 +21,13 @@ import {
   FileSpreadsheet,
   FileX2,
   Grid2x2,
+  KeyRound,
   LayoutGrid,
   LogOut,
   Menu,
   Package,
   PackageSearch,
+  ScrollText,
   Settings,
   Ship,
   ShoppingCart,
@@ -34,6 +36,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
+import { CambiarPasswordModal } from "@/components/auth/CambiarPasswordModal";
 import {
   cambiarTiendaActivaAction,
   cerrarSesionAction,
@@ -168,6 +171,13 @@ const MODULOS_DIRECTOS: ModuloDirecto[] = [
     Icon: BarChart3,
   },
   {
+    id: "auditoria",
+    label: "Auditoria",
+    href: "/auditoria",
+    roles: ["ADMIN"],
+    Icon: ScrollText,
+  },
+  {
     id: "configuracion",
     label: "Configuracion",
     href: "/configuracion",
@@ -202,6 +212,7 @@ export function ErpShell({
   const [modoQuery, setModoQuery] = useState<string | null>(null);
   const [ventasExpandido, setVentasExpandido] = useState(true);
   const [almacenExpandido, setAlmacenExpandido] = useState(true);
+  const [modalPasswordAbierto, setModalPasswordAbierto] = useState(false);
   const prevPathnameRef = useRef(pathname);
 
   const { data: contexto } = useQuery({
@@ -647,6 +658,17 @@ export function ErpShell({
               : ""}
             RUC {contexto.empresa.ruc}
           </p>
+          <button
+            type="button"
+            onClick={() => {
+              setMenuMovilAbierto(false);
+              setModalPasswordAbierto(true);
+            }}
+            className="mt-2 flex min-h-9 w-full items-center justify-center gap-1.5 rounded border border-slate-700/80 bg-slate-800/80 px-2.5 py-1.5 text-xs font-semibold text-teal-200 transition-colors hover:bg-slate-700 hover:text-white cursor-pointer"
+          >
+            <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Cambiar contrasena</span>
+          </button>
         </div>
 
         <button
@@ -821,6 +843,12 @@ export function ErpShell({
           {children}
         </main>
       </div>
+
+      <CambiarPasswordModal
+        open={modalPasswordAbierto}
+        onClose={() => setModalPasswordAbierto(false)}
+        usuarioLabel={`${contexto.perfil.nombres_completos} (${contexto.perfil.username})`}
+      />
     </div>
   );
 }

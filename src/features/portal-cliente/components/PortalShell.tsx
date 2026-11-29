@@ -8,11 +8,13 @@ import {
   Building2,
   ClipboardList,
   FileText,
+  KeyRound,
   LogOut,
   PackageSearch,
   ShoppingCart,
   AlertTriangle,
 } from "lucide-react";
+import { CambiarPasswordModal } from "@/components/auth/CambiarPasswordModal";
 import { cerrarSesionAction } from "@/features/auth/actions";
 import { useCarritoPortal } from "@/features/portal-cliente/components/portal-carrito";
 import { Badge } from "@/components/ui/badge";
@@ -74,6 +76,7 @@ export function PortalShell({
   const router = useRouter();
   const queryClient = useQueryClient();
   const [saliendo, setSaliendo] = useState(false);
+  const [modalPasswordAbierto, setModalPasswordAbierto] = useState(false);
 
   const { totalUnidades } = useCarritoPortal(cliente.id);
   const basePath = pathname.startsWith("/portal") ? "/portal" : "";
@@ -155,6 +158,16 @@ export function PortalShell({
             })}
           </nav>
 
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setModalPasswordAbierto(true)}
+            className="min-h-11 md:min-h-9 border border-slate-700 bg-slate-800 text-teal-200 hover:bg-slate-700 hover:text-white"
+            aria-label="Cambiar contrasena"
+          >
+            <KeyRound className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Clave</span>
+          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -249,6 +262,11 @@ export function PortalShell({
           })}
         </div>
       </nav>
+      <CambiarPasswordModal
+        open={modalPasswordAbierto}
+        onClose={() => setModalPasswordAbierto(false)}
+        usuarioLabel={cliente.razon_social}
+      />
     </div>
   );
 }

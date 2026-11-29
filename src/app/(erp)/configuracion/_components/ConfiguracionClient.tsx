@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { RotateCcw, Settings } from "lucide-react";
+import { CheckCircle2, Pencil, Plus, RotateCcw, Settings } from "lucide-react";
 import {
   listarConfiguracionMaestrosAction,
   listarDespachosYFlotaAction,
@@ -25,6 +25,10 @@ import type {
   AgenciaFlotaDTO,
   ChoferFlotaDTO,
 } from "../../almacen/despachos/_components/DespachosClient";
+import {
+  MaestrosCrudModal,
+  type MaestroModalState,
+} from "./MaestrosCrudModal";
 import { ParametrosOperativosManager } from "./ParametrosOperativosManager";
 import {
   UsuariosManager,
@@ -89,6 +93,8 @@ export function ConfiguracionClient({
   const queryClient = useQueryClient();
   const esAdmin = contextoInicial.perfil.rol === "ADMIN";
   const [tab, setTab] = useState("empresas");
+  const [modalCrud, setModalCrud] = useState<MaestroModalState | null>(null);
+  const [mensajeOk, setMensajeOk] = useState<string | null>(null);
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["configuracion-maestros"],
@@ -182,6 +188,27 @@ export function ConfiguracionClient({
         </div>
       ),
     },
+    ...(esAdmin
+      ? [
+          {
+            id: "acciones",
+            header: "Acciones",
+            cell: ({ row }: { row: { original: AlmacenDTO } }) => (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setModalCrud({ tipo: "local", item: row.original })
+                }
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Editar</span>
+              </Button>
+            ),
+          } satisfies ColumnDef<AlmacenDTO, unknown>,
+        ]
+      : []),
   ];
 
   const colSeries: ColumnDef<MaestrosConfigData["series"][number], unknown>[] = [
@@ -219,6 +246,31 @@ export function ConfiguracionClient({
         </span>
       ),
     },
+    ...(esAdmin
+      ? [
+          {
+            id: "acciones",
+            header: "Acciones",
+            cell: ({
+              row,
+            }: {
+              row: { original: MaestrosConfigData["series"][number] };
+            }) => (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setModalCrud({ tipo: "serie", item: row.original })
+                }
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Editar</span>
+              </Button>
+            ),
+          } satisfies ColumnDef<MaestrosConfigData["series"][number], unknown>,
+        ]
+      : []),
   ];
 
   const colListas: ColumnDef<
@@ -260,6 +312,34 @@ export function ConfiguracionClient({
         </span>
       ),
     },
+    ...(esAdmin
+      ? [
+          {
+            id: "acciones",
+            header: "Acciones",
+            cell: ({
+              row,
+            }: {
+              row: { original: MaestrosConfigData["listasPrecios"][number] };
+            }) => (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setModalCrud({ tipo: "lista", item: row.original })
+                }
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Editar</span>
+              </Button>
+            ),
+          } satisfies ColumnDef<
+            MaestrosConfigData["listasPrecios"][number],
+            unknown
+          >,
+        ]
+      : []),
   ];
 
   const colAgencias: ColumnDef<AgenciaFlotaDTO, unknown>[] = [
@@ -291,6 +371,27 @@ export function ConfiguracionClient({
         </div>
       ),
     },
+    ...(esAdmin
+      ? [
+          {
+            id: "acciones",
+            header: "Acciones",
+            cell: ({ row }: { row: { original: AgenciaFlotaDTO } }) => (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setModalCrud({ tipo: "agencia", item: row.original })
+                }
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Editar</span>
+              </Button>
+            ),
+          } satisfies ColumnDef<AgenciaFlotaDTO, unknown>,
+        ]
+      : []),
   ];
 
   const colChoferes: ColumnDef<ChoferFlotaDTO, unknown>[] = [
@@ -326,6 +427,27 @@ export function ConfiguracionClient({
         </span>
       ),
     },
+    ...(esAdmin
+      ? [
+          {
+            id: "acciones",
+            header: "Acciones",
+            cell: ({ row }: { row: { original: ChoferFlotaDTO } }) => (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setModalCrud({ tipo: "chofer", item: row.original })
+                }
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Editar</span>
+              </Button>
+            ),
+          } satisfies ColumnDef<ChoferFlotaDTO, unknown>,
+        ]
+      : []),
   ];
 
   if (error || (errorInicial && !data)) {
@@ -365,6 +487,24 @@ export function ConfiguracionClient({
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>
+        {mensajeOk ? (
+          <div
+            role="status"
+            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-3 text-sm font-medium text-[var(--status-success-fg)]"
+          >
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{mensajeOk}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setMensajeOk(null)}
+              className="text-xs font-bold underline cursor-pointer"
+            >
+              Ocultar
+            </button>
+          </div>
+        ) : null}
         <TabsList ariaLabel="Maestros de configuracion">
           <TabsTrigger value="empresas">
             Empresas ({data?.empresas.length ?? 0})
@@ -424,7 +564,20 @@ export function ConfiguracionClient({
           />
         </TabsContent>
 
-        <TabsContent value="locales">
+        <TabsContent value="locales" className="space-y-3">
+          {esAdmin ? (
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="brand"
+                size="sm"
+                onClick={() => setModalCrud({ tipo: "local", item: null })}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>Nuevo Local / Sede</span>
+              </Button>
+            </div>
+          ) : null}
           <ResponsiveDataGrid
             data={data?.almacenes ?? []}
             columns={colLocales}
@@ -435,17 +588,41 @@ export function ConfiguracionClient({
               description: "No hay sedes o almacenes activos.",
             }}
             renderMobileCard={(r) => (
-              <div className="space-y-1 text-xs">
+              <div className="space-y-2 text-xs">
                 <p className="text-sm font-semibold">
                   {r.codigo_tienda}: {r.nombre}
                 </p>
                 <p className="text-[var(--text-secondary)]">{r.direccion}</p>
+                {esAdmin ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setModalCrud({ tipo: "local", item: r })}
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Editar</span>
+                  </Button>
+                ) : null}
               </div>
             )}
           />
         </TabsContent>
 
-        <TabsContent value="series">
+        <TabsContent value="series" className="space-y-3">
+          {esAdmin ? (
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="brand"
+                size="sm"
+                onClick={() => setModalCrud({ tipo: "serie", item: null })}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>Nueva Serie SUNAT</span>
+              </Button>
+            </div>
+          ) : null}
           <ResponsiveDataGrid
             data={data?.series ?? []}
             columns={colSeries}
@@ -456,23 +633,49 @@ export function ConfiguracionClient({
               description: "No hay series de comprobantes o guias activas.",
             }}
             renderMobileCard={(r) => (
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <div>
-                  <p className="font-tabular text-sm font-bold">{r.serie}</p>
-                  <p className="text-[var(--text-secondary)]">
-                    {r.tipo_documento} |{" "}
-                    {almMap.get(r.almacen_id) ?? r.almacen_id}
-                  </p>
+              <div className="space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-tabular text-sm font-bold">{r.serie}</p>
+                    <p className="text-[var(--text-secondary)]">
+                      {r.tipo_documento} |{" "}
+                      {almMap.get(r.almacen_id) ?? r.almacen_id}
+                    </p>
+                  </div>
+                  <span className="font-tabular font-semibold">
+                    Corr: {String(r.ultimo_correlativo).padStart(6, "0")}
+                  </span>
                 </div>
-                <span className="font-tabular font-semibold">
-                  Corr: {String(r.ultimo_correlativo).padStart(6, "0")}
-                </span>
+                {esAdmin ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setModalCrud({ tipo: "serie", item: r })}
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Editar</span>
+                  </Button>
+                ) : null}
               </div>
             )}
           />
         </TabsContent>
 
-        <TabsContent value="listas">
+        <TabsContent value="listas" className="space-y-3">
+          {esAdmin ? (
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="brand"
+                size="sm"
+                onClick={() => setModalCrud({ tipo: "lista", item: null })}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>Nueva Lista de Precios</span>
+              </Button>
+            </div>
+          ) : null}
           <ResponsiveDataGrid
             data={data?.listasPrecios ?? []}
             columns={colListas}
@@ -484,22 +687,48 @@ export function ConfiguracionClient({
                 "No hay listas de precios activas o su rol no consulta listas comerciales.",
             }}
             renderMobileCard={(r) => (
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <div>
-                  <p className="text-sm font-semibold">{r.nombre}</p>
-                  <p className="text-[var(--text-secondary)]">
-                    {r.codigo} | {r.moneda_base}
-                  </p>
+              <div className="space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-semibold">{r.nombre}</p>
+                    <p className="text-[var(--text-secondary)]">
+                      {r.codigo} | {r.moneda_base}
+                    </p>
+                  </div>
+                  <Badge variant="steel" className="font-tabular">
+                    -{r.porcentaje_descuento_referencia.toFixed(1)}%
+                  </Badge>
                 </div>
-                <Badge variant="steel" className="font-tabular">
-                  -{r.porcentaje_descuento_referencia.toFixed(1)}%
-                </Badge>
+                {esAdmin ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setModalCrud({ tipo: "lista", item: r })}
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Editar</span>
+                  </Button>
+                ) : null}
               </div>
             )}
           />
         </TabsContent>
 
-        <TabsContent value="agencias">
+        <TabsContent value="agencias" className="space-y-3">
+          {esAdmin ? (
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="brand"
+                size="sm"
+                onClick={() => setModalCrud({ tipo: "agencia", item: null })}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>Nueva Agencia</span>
+              </Button>
+            </div>
+          ) : null}
           <ResponsiveDataGrid
             data={data?.agencias ?? []}
             columns={colAgencias}
@@ -510,7 +739,7 @@ export function ConfiguracionClient({
               description: "No hay agencias de transporte activas.",
             }}
             renderMobileCard={(r) => (
-              <div className="space-y-1 text-xs">
+              <div className="space-y-2 text-xs">
                 <p className="text-sm font-semibold">{r.razon_social}</p>
                 <p className="font-tabular text-[var(--text-secondary)]">
                   RUC: {r.ruc}
@@ -518,12 +747,36 @@ export function ConfiguracionClient({
                 <p className="text-[var(--text-secondary)]">
                   {r.direccion_agencia}
                 </p>
+                {esAdmin ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setModalCrud({ tipo: "agencia", item: r })}
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Editar</span>
+                  </Button>
+                ) : null}
               </div>
             )}
           />
         </TabsContent>
 
-        <TabsContent value="choferes">
+        <TabsContent value="choferes" className="space-y-3">
+          {esAdmin ? (
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="brand"
+                size="sm"
+                onClick={() => setModalCrud({ tipo: "chofer", item: null })}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>Nuevo Chofer / Vehiculo</span>
+              </Button>
+            </div>
+          ) : null}
           <ResponsiveDataGrid
             data={data?.choferes ?? []}
             columns={colChoferes}
@@ -534,11 +787,22 @@ export function ConfiguracionClient({
               description: "No hay conductores o vehiculos activos.",
             }}
             renderMobileCard={(r) => (
-              <div className="space-y-1 text-xs">
+              <div className="space-y-2 text-xs">
                 <p className="text-sm font-semibold">{r.nombres_conductor}</p>
                 <p className="font-tabular text-[var(--text-secondary)]">
                   Placa: {r.placa_tracto} | DNI: {r.dni_conductor}
                 </p>
+                {esAdmin ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setModalCrud({ tipo: "chofer", item: r })}
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Editar</span>
+                  </Button>
+                ) : null}
               </div>
             )}
           />
@@ -573,6 +837,27 @@ export function ConfiguracionClient({
           </TabsContent>
         ) : null}
       </Tabs>
+
+      {esAdmin ? (
+        <MaestrosCrudModal
+          modal={modalCrud}
+          onClose={() => setModalCrud(null)}
+          empresas={data?.empresas ?? [contextoInicial.empresa]}
+          almacenes={data?.almacenes ?? []}
+          onSaved={async (msg) => {
+            setMensajeOk(msg);
+            await Promise.all([
+              queryClient.invalidateQueries({
+                queryKey: ["configuracion-maestros"],
+              }),
+              queryClient.invalidateQueries({
+                queryKey: ["contexto-operativo"],
+              }),
+            ]);
+            await refetch();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
