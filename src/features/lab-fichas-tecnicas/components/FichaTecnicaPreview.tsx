@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Download, Eye, EyeOff, FileText } from "lucide-react";
+import { ChevronRight, Download, Eye, EyeOff, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { exportarFicha } from "../exportador";
@@ -27,17 +27,22 @@ export function FichaTecnicaPreview({
   onCambiarVariante?: (v: VarianteFicha) => void;
   compacto?: boolean;
 }) {
-  const [exportando, setExportando] = useState<FormatoExportacion | null>(null);
+  const [exportando, setExportando] = useState<FormatoExportacion | "webp" | null>(null);
   const [errorExport, setErrorExport] = useState<string | null>(null);
 
   const acento = empresa.colorAcento || "#0f766e";
+  const ajusteDetalle = producto.fotoAjusteDetalle ?? {
+    zoom: 1,
+    offsetX: 0,
+    offsetY: 0,
+  };
   const specs = producto.especificaciones;
   const filas: Array<[typeof specs[number] | undefined, typeof specs[number] | undefined]> = [];
   for (let i = 0; i < specs.length; i += 2) {
     filas.push([specs[i], specs[i + 1]]);
   }
 
-  const handleExportar = async (formato: FormatoExportacion) => {
+  const handleExportar = async (formato: FormatoExportacion | "webp") => {
     try {
       setExportando(formato);
       setErrorExport(null);
@@ -91,10 +96,18 @@ export function FichaTecnicaPreview({
             <Button
               variant="brand"
               size="sm"
+              loading={exportando === "webp"}
+              onClick={() => handleExportar("webp")}
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              WebP
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               loading={exportando === "jpg"}
               onClick={() => handleExportar("jpg")}
             >
-              <Download className="h-4 w-4" aria-hidden="true" />
               JPG
             </Button>
             <Button
@@ -103,7 +116,6 @@ export function FichaTecnicaPreview({
               loading={exportando === "png"}
               onClick={() => handleExportar("png")}
             >
-              <Download className="h-4 w-4" aria-hidden="true" />
               PNG
             </Button>
             <Button
@@ -128,7 +140,7 @@ export function FichaTecnicaPreview({
       {/* Lienzo de la ficha tecnica */}
       <article
         aria-label={`Vista previa ficha ${variante === "con-logo" ? "con logo" : "sin logo"}`}
-        className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-white text-slate-900 shadow-sm"
+        className="overflow-hidden border border-[var(--border-subtle)] bg-white text-slate-900 shadow-sm"
       >
         {/* Banda superior */}
         <div className="h-2.5 w-full bg-slate-900" />
@@ -171,7 +183,7 @@ export function FichaTecnicaPreview({
                     className="h-11 max-w-[180px] object-contain"
                   />
                 ) : (
-                  <div className="flex items-stretch overflow-hidden rounded bg-slate-900 text-white">
+                  <div className="flex items-stretch overflow-hidden bg-slate-900 text-white">
                     <span className="w-2" style={{ backgroundColor: acento }} />
                     <div className="px-3 py-1.5">
                       <p className="text-sm font-black tracking-wide sm:text-base">
@@ -185,7 +197,7 @@ export function FichaTecnicaPreview({
                 )}
               </div>
             ) : (
-              <span className="rounded border border-dashed border-slate-300 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="border border-dashed border-slate-300 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                 Modo Sin Logo (Marca Neutra)
               </span>
             )}
@@ -193,14 +205,17 @@ export function FichaTecnicaPreview({
 
           {/* Zona central: Foto + Info tecnica */}
           <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
-            <div className="flex items-center justify-center rounded-md border border-slate-200 bg-slate-50 p-3 md:col-span-5">
+            <div className="flex items-center justify-center overflow-hidden border border-slate-200 bg-white p-3 md:col-span-5">
               {producto.fotoProductoDataUrl ? (
                 <img
                   src={producto.fotoProductoDataUrl}
                   alt={producto.nombreProducto}
+                  style={{
+                    transform: `translate(${ajusteDetalle.offsetX}%, ${ajusteDetalle.offsetY}%) scale(${ajusteDetalle.zoom})`,
+                  }}
                   className={cn(
-                    "max-h-[250px] w-full",
-                    producto.fotoAjuste === "cover" ? "h-[240px] object-cover rounded" : "object-contain"
+                    "max-h-[250px] w-full transition-transform",
+                    producto.fotoAjuste === "cover" ? "h-[240px] object-cover" : "object-contain"
                   )}
                 />
               ) : (
@@ -210,30 +225,42 @@ export function FichaTecnicaPreview({
 
             <div className="flex flex-col justify-between gap-4 md:col-span-7">
               <div className="space-y-2.5">
-                <span className="inline-block rounded bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-slate-700">
-                  SKU {producto.sku}
-                </span>
-
-                <h3 className="text-xl font-black leading-tight tracking-tight text-slate-900 sm:text-2xl">
-                  {producto.modelo.toUpperCase()}
-                </h3>
-
-                <div
-                  className="rounded-sm px-3 py-2 text-xs font-extrabold tracking-wide text-white sm:text-sm"
-                  style={{ backgroundColor: acento }}
-                >
-                  {producto.especificacionPrincipal.toUpperCase()}
+                <div className="flex items-center gap-2">
+                  <span className="bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                    SKU {producto.sku}
+                  </span>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    {producto.fabricante}
+                  </span>
                 </div>
 
-                <ul className="space-y-1.5 pt-1 text-xs leading-relaxed text-slate-700 sm:text-sm">
+                <h3 className="text-2xl font-black leading-none tracking-tight text-slate-950 uppercase sm:text-3xl">
+                  {producto.modelo}
+                </h3>
+
+                {/* Banda industrial angular (esencia CorelDRAW, sin pildora blanda) */}
+                <div
+                  className="border-l-4 border-slate-950 px-3.5 py-2 text-xs font-black tracking-wider text-white uppercase sm:text-sm"
+                  style={{
+                    backgroundColor: acento,
+                    clipPath: "polygon(0 0, 100% 0, 97% 100%, 0 100%)",
+                  }}
+                >
+                  {producto.especificacionPrincipal}
+                </div>
+
+                {/* Bullets tecnicos con marcador angular industrial */}
+                <ul className="space-y-2 pt-1.5 text-xs font-medium leading-snug text-slate-800 sm:text-sm">
                   {producto.bullets.map(
                     (b, idx) =>
                       b.trim() && (
                         <li key={idx} className="flex items-start gap-2">
                           <span
-                            className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
+                            className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-white"
                             style={{ backgroundColor: acento }}
-                          />
+                          >
+                            <ChevronRight className="h-3 w-3 stroke-[3]" aria-hidden="true" />
+                          </span>
                           <span>{b}</span>
                         </li>
                       )
@@ -275,7 +302,7 @@ export function FichaTecnicaPreview({
               {filas.map((par, rIdx) => (
                 <div key={rIdx} className="contents">
                   {par[0] && (
-                    <div className="grid grid-cols-12 overflow-hidden rounded border border-slate-300 text-xs">
+                    <div className="grid grid-cols-12 overflow-hidden border border-slate-300 text-xs">
                       <div
                         className="col-span-7 flex items-center bg-slate-100 px-2.5 py-2 font-bold uppercase"
                         style={{ color: acento }}
@@ -288,7 +315,7 @@ export function FichaTecnicaPreview({
                     </div>
                   )}
                   {par[1] && (
-                    <div className="grid grid-cols-12 overflow-hidden rounded border border-slate-300 text-xs">
+                    <div className="grid grid-cols-12 overflow-hidden border border-slate-300 text-xs">
                       <div
                         className="col-span-7 flex items-center bg-slate-100 px-2.5 py-2 font-bold uppercase"
                         style={{ color: acento }}

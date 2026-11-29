@@ -1,23 +1,23 @@
 "use client";
 
 import { useRef, useState, type DragEvent } from "react";
-import { CheckCircle2, Download, ImagePlus, RotateCcw, Upload, AlertTriangle } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  ImagePlus,
+  RotateCcw,
+  Upload,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/components/ui/cn";
 import { exportarFotoProducto } from "../exportador";
 import { FOTO_DEMO_AMOLADORA, FOTO_DEMO_COMPRESOR, FOTO_DEMO_TALADRO } from "../presets";
 import type { ProductoFichaLab } from "../types";
+import { convertirImagenAWebp, formatearBytes } from "../webp-utils";
 
-const MAX_BYTES = 5 * 1024 * 1024;
-const FORMATOS_PERMITIDOS = ["image/jpeg", "image/png", "image/webp"];
-
-function formatearPeso(bytes: number | null): string {
-  if (!bytes) return "Demo SVG";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
+const MAX_BYTES = 10 * 1024 * 1024;
 
 export function FotoProductoUploader({
   producto,
@@ -28,44 +28,59 @@ export function FotoProductoUploader({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [arrastrando, setArrastrando] = useState(false);
+  const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [dimensiones, setDimensiones] = useState<{ w: number; h: number } | null>(null);
-  const [exportando, setExportando] = useState<"jpg" | "png" | null>(null);
+  const [dimensiones, setDimensiones] = useState<{ w: number; h: number } | null>(
+    producto.fotoDimensiones ?? null
+  );
+  const [exportando, setExportando] = useState<"jpg" | "png" | "webp" | null>(null);
 
-  const procesarArchivo = (archivo: File) => {
+  const ajusteDetalle = producto.fotoAjusteDetalle ?? {
+    zoom: 1,
+    offsetX: 0,
+    offsetY: 0,
+  };
+
+  const procesarArchivo = async (archivo: File) => {
     setError(null);
-    if (!FORMATOS_PERMITIDOS.includes(archivo.type)) {
-      setError("Formato no admitido. Usa JPG, PNG o WebP.");
+    if (!archivo.type.startsWith("image/")) {
+      setError("Formato no admitido. Sube JPG, PNG, WebP u otra imagen valida.");
       return;
     }
     if (archivo.size > MAX_BYTES) {
-      setError("El archivo supera el limite de 5 MB.");
+      setError("El archivo supera el limite de 10 MB.");
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === "string" ? reader.result : null;
-      if (!dataUrl) {
-        setError("No se pudo leer la imagen.");
-        return;
-      }
+    try {
+      setProcesando(true);
+      const res = await convertirImagenAWebp(archivo, {
+        maxAncho: 1200,
+        maxAlto: 1200,
+        calidad: 0.86,
+      });
+      setDimensiones({ w: res.anchoPx, h: res.altoPx });
       onActualizar({
-        fotoProductoDataUrl: dataUrl,
-        fotoNombreArchivo: archivo.name,
-        fotoPesoBytes: archivo.size,
+        fotoProductoDataUrl: res.dataUrl,
+        fotoNombreArchivo: `${producto.sku}.webp`,
+        fotoPesoBytes: res.pesoWebpBytes,
+        fotoPesoOriginalBytes: res.pesoOriginalBytes,
+        fotoFormatoOriginal: res.formatoOriginal,
+        fotoDimensiones: { w: res.anchoPx, h: res.altoPx },
         actualizadoEn: new Date().toISOString(),
       });
-    };
-    reader.onerror = () => setError("Error leyendo el archivo seleccionado.");
-    reader.readAsDataURL(archivo);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error convirtiendo la imagen a WebP.");
+    } finally {
+      setProcesando(false);
+    }
   };
 
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setArrastrando(false);
     const archivo = e.dataTransfer.files?.[0];
-    if (archivo) procesarArchivo(archivo);
+    if (archivo) void procesarArchivo(archivo);
   };
 
   const restaurarDemo = () => {
@@ -81,11 +96,15 @@ export function FotoProductoUploader({
       fotoProductoDataUrl: demo,
       fotoNombreArchivo: `${producto.sku}-demo.svg`,
       fotoPesoBytes: 1650,
+      fotoPesoOriginalBytes: null,
+      fotoFormatoOriginal: null,
+      fotoDimensiones: null,
+      fotoAjusteDetalle: { zoom: 1, offsetX: 0, offsetY: 0 },
       actualizadoEn: new Date().toISOString(),
     });
   };
 
-  const handleExportar = async (formato: "jpg" | "png") => {
+  const handleExportar = async (formato: "jpg" | "png" | "webp") => {
     try {
       setExportando(formato);
       setError(null);
@@ -97,14 +116,24 @@ export function FotoProductoUploader({
     }
   };
 
+  const ahorroPct =
+    producto.fotoPesoOriginalBytes && producto.fotoPesoBytes
+      ? Math.round(
+          ((producto.fotoPesoOriginalBytes - producto.fotoPesoBytes) /
+            producto.fotoPesoOriginalBytes) *
+            100
+        )
+      : null;
+
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
       <Card className="lg:col-span-5">
         <CardHeader>
-          <CardTitle>1. Carga directa (catalogo-foto)</CardTitle>
+          <CardTitle>Foto del producto (catalogo-foto → WebP)</CardTitle>
           <CardDescription>
-            Reemplaza la subida por WinSCP a la carpeta <code className="font-mono text-xs">catalogo-foto/</code>.
-            Se vincula directamente al SKU <span className="font-mono font-semibold">{producto.sku}</span>.
+            Sube PNG, JPG o WebP: se optimiza automaticamente a <strong>WebP</strong> para mantener
+            el catalogo ligero. Medida recomendada: <strong>1000 × 1000 px</strong> (cuadrado 1:1,
+            minimo 600 × 600 px).
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -116,27 +145,27 @@ export function FotoProductoUploader({
             onDragLeave={() => setArrastrando(false)}
             onDrop={onDrop}
             className={cn(
-              "flex flex-col items-center justify-center rounded-lg border-2 border-dashed px-4 py-8 text-center transition-colors",
+              "flex flex-col items-center justify-center rounded-lg border-2 border-dashed px-4 py-7 text-center transition-colors",
               arrastrando
                 ? "border-[var(--brand-primary)] bg-[var(--brand-primary-soft)]"
                 : "border-[var(--border-control)] bg-[var(--bg-muted)]"
             )}
           >
-            <ImagePlus className="mb-3 h-9 w-9 text-[var(--brand-primary)]" aria-hidden="true" />
+            <ImagePlus className="mb-2.5 h-9 w-9 text-[var(--brand-primary)]" aria-hidden="true" />
             <p className="text-sm font-medium text-[var(--text-primary)]">
               Arrastra aqui la foto fisica del producto
             </p>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              JPG, PNG o WebP • Maximo 5 MB
+              Cualquier JPG, PNG o WebP (hasta 10 MB) → salida automatica en WebP
             </p>
             <input
               ref={inputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept="image/*"
               className="sr-only"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) procesarArchivo(f);
+                if (f) void procesarArchivo(f);
                 e.target.value = "";
               }}
             />
@@ -144,6 +173,7 @@ export function FotoProductoUploader({
               <Button
                 variant="brand"
                 size="md"
+                loading={procesando}
                 onClick={() => inputRef.current?.click()}
               >
                 <Upload className="h-4 w-4" aria-hidden="true" />
@@ -168,18 +198,41 @@ export function FotoProductoUploader({
             <div className="flex items-start gap-2 rounded-md border border-[var(--status-success-border)] bg-[var(--status-success-bg)] p-3 text-sm text-[var(--status-success-fg)]">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
-                <p className="font-medium">Salida catalogo-foto lista</p>
+                <p className="font-medium">
+                  Salida catalogo-foto lista{" "}
+                  {ahorroPct !== null && ahorroPct > 0 ? `(ahorro -${ahorroPct}% en WebP)` : ""}
+                </p>
                 <p className="truncate text-xs opacity-90">
-                  Destino equivalente: /catalogo-foto/{producto.sku}.jpg
+                  {producto.fotoPesoOriginalBytes
+                    ? `${producto.fotoFormatoOriginal}: ${formatearBytes(
+                        producto.fotoPesoOriginalBytes
+                      )} → WebP: ${formatearBytes(producto.fotoPesoBytes)}`
+                    : `Destino: /catalogo-foto/${producto.sku}.webp`}
                 </p>
               </div>
             </div>
           )}
 
-          <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-              Encuadre en ficha y catalogo
-            </p>
+          {/* Controles de encuadre y posicion para el disenador */}
+          <div className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                Ajuste de encuadre del disenador
+              </p>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  onActualizar({
+                    fotoAjuste: "contain",
+                    fotoAjusteDetalle: { zoom: 1, offsetX: 0, offsetY: 0 },
+                  })
+                }
+              >
+                Centrar
+              </Button>
+            </div>
+
             <div className="grid grid-cols-2 gap-2">
               <Button
                 variant={producto.fotoAjuste === "contain" ? "primary" : "outline"}
@@ -196,6 +249,69 @@ export function FotoProductoUploader({
                 Llenar marco
               </Button>
             </div>
+
+            <div className="space-y-2 pt-1">
+              <label className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                <span>Zoom en ficha</span>
+                <span className="font-mono font-semibold text-[var(--text-primary)]">
+                  {Math.round(ajusteDetalle.zoom * 100)}%
+                </span>
+              </label>
+              <input
+                type="range"
+                min={0.75}
+                max={1.5}
+                step={0.05}
+                value={ajusteDetalle.zoom}
+                onChange={(e) =>
+                  onActualizar({
+                    fotoAjusteDetalle: { ...ajusteDetalle, zoom: Number(e.target.value) },
+                  })
+                }
+                className="w-full accent-[var(--brand-primary)]"
+              />
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                    <span>Pos. X</span>
+                    <span className="font-mono">{ajusteDetalle.offsetX}%</span>
+                  </label>
+                  <input
+                    type="range"
+                    min={-25}
+                    max={25}
+                    step={1}
+                    value={ajusteDetalle.offsetX}
+                    onChange={(e) =>
+                      onActualizar({
+                        fotoAjusteDetalle: { ...ajusteDetalle, offsetX: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full accent-[var(--brand-primary)]"
+                  />
+                </div>
+                <div>
+                  <label className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                    <span>Pos. Y</span>
+                    <span className="font-mono">{ajusteDetalle.offsetY}%</span>
+                  </label>
+                  <input
+                    type="range"
+                    min={-25}
+                    max={25}
+                    step={1}
+                    value={ajusteDetalle.offsetY}
+                    onChange={(e) =>
+                      onActualizar({
+                        fotoAjusteDetalle: { ...ajusteDetalle, offsetY: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full accent-[var(--brand-primary)]"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -205,19 +321,27 @@ export function FotoProductoUploader({
           <div>
             <CardTitle>Vista previa de foto fisica</CardTitle>
             <CardDescription>
-              {producto.fotoNombreArchivo ?? "Sin archivo"} • {formatearPeso(producto.fotoPesoBytes)}
+              {producto.fotoNombreArchivo ?? "Sin archivo"} • {formatearBytes(producto.fotoPesoBytes)}
               {dimensiones ? ` • ${dimensiones.w}×${dimensiones.h}px` : ""}
             </CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Button
+              variant="brand"
+              size="sm"
+              loading={exportando === "webp"}
+              onClick={() => handleExportar("webp")}
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              WebP
+            </Button>
             <Button
               variant="outline"
               size="sm"
               loading={exportando === "jpg"}
               onClick={() => handleExportar("jpg")}
             >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              Descargar JPG
+              JPG
             </Button>
             <Button
               variant="outline"
@@ -225,25 +349,27 @@ export function FotoProductoUploader({
               loading={exportando === "png"}
               onClick={() => handleExportar("png")}
             >
-              <Download className="h-4 w-4" aria-hidden="true" />
               PNG
             </Button>
           </div>
         </CardHeader>
         <CardContent>
-          <div className="flex min-h-[320px] items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-white p-4 sm:min-h-[400px]">
+          <div className="flex min-h-[320px] items-center justify-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-white p-4 sm:min-h-[420px]">
             {producto.fotoProductoDataUrl ? (
               <img
                 src={producto.fotoProductoDataUrl}
                 alt={producto.nombreProducto}
                 onLoad={(e) => {
                   const img = e.currentTarget;
-                  if (img.naturalWidth && img.naturalHeight) {
+                  if (img.naturalWidth && img.naturalHeight && !dimensiones) {
                     setDimensiones({ w: img.naturalWidth, h: img.naturalHeight });
                   }
                 }}
+                style={{
+                  transform: `translate(${ajusteDetalle.offsetX}%, ${ajusteDetalle.offsetY}%) scale(${ajusteDetalle.zoom})`,
+                }}
                 className={cn(
-                  "max-h-[360px] w-full rounded",
+                  "max-h-[360px] w-full rounded transition-transform",
                   producto.fotoAjuste === "cover" ? "h-[360px] object-cover" : "object-contain"
                 )}
               />

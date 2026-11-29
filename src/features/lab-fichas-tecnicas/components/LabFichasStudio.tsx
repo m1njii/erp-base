@@ -7,6 +7,7 @@ import {
   Camera,
   FileSpreadsheet,
   FlaskConical,
+  FolderUp,
   Layers,
   Plus,
   RotateCcw,
@@ -18,6 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FOTO_DEMO_AMOLADORA } from "../presets";
 import { cargarEstadoLab, guardarEstadoLab, reiniciarEstadoLab } from "../storage-lab";
 import type { EstadoLabFichas, MarcaEmpresaConfig, ProductoFichaLab, VarianteFicha } from "../types";
+import { CargaDirectaCorelPanel } from "./CargaDirectaCorelPanel";
 import { EditorFichaPanel } from "./EditorFichaPanel";
 import { FichaTecnicaPreview } from "./FichaTecnicaPreview";
 import { FotoProductoUploader } from "./FotoProductoUploader";
@@ -99,6 +101,7 @@ export function LabFichasStudio() {
       fotoNombreArchivo: `09900${sufijo}-demo.svg`,
       fotoPesoBytes: 1840,
       fotoAjuste: "contain",
+      fotoAjusteDetalle: { zoom: 1, offsetX: 0, offsetY: 0 },
       stockSimulado: {
         almacenPrincipal: 24,
         almacenSecundario: 8,
@@ -142,7 +145,7 @@ export function LabFichasStudio() {
                 </Badge>
               </div>
               <p className="text-xs text-slate-300">
-                Prototipo sin CorelDRAW ni FTP/WinSCP • Cero impacto en modulos productivos
+                Alterna entre Carga Directa desde CorelDRAW o Generador Web • Conversion automatica a WebP
               </p>
             </div>
           </div>
@@ -203,22 +206,33 @@ export function LabFichasStudio() {
           </div>
         </section>
 
-        {/* Navegacion por etapas del flujo */}
+        {/* Navegacion por pestanas de presentacion */}
         <Tabs value={tabActiva} onValueChange={setTabActiva}>
-          <TabsList ariaLabel="Flujo de generacion de fichas" className="w-full justify-start">
+          <TabsList ariaLabel="Modos de trabajo de fichas tecnicas" className="w-full justify-start">
+            <TabsTrigger value="corel-directo">
+              <FolderUp className="h-4 w-4" aria-hidden="true" />
+              1. Carga Directa (CorelDRAW → WebP)
+            </TabsTrigger>
             <TabsTrigger value="foto">
               <Camera className="h-4 w-4" aria-hidden="true" />
-              1. Foto Producto (catalogo-foto)
+              2. Foto y Encuadre (WebP)
             </TabsTrigger>
             <TabsTrigger value="ficha">
               <Layers className="h-4 w-4" aria-hidden="true" />
-              2. Generador de Ficha (Con / Sin Logo)
+              3. Generador Web (Plantilla)
             </TabsTrigger>
             <TabsTrigger value="stock-global">
               <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-              3. Vista Stock Global (3 salidas)
+              4. Vista Stock Global
             </TabsTrigger>
           </TabsList>
+
+          <TabsContent value="corel-directo">
+            <CargaDirectaCorelPanel
+              producto={productoActivo}
+              onActualizar={actualizarProductoActivo}
+            />
+          </TabsContent>
 
           <TabsContent value="foto">
             <FotoProductoUploader

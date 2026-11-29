@@ -5,8 +5,10 @@ import { Download, FileText, Package, Warehouse } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/components/ui/cn";
 import { exportarFicha, exportarFotoProducto } from "../exportador";
 import type { MarcaEmpresaConfig, ProductoFichaLab } from "../types";
+import { formatearBytes } from "../webp-utils";
 import { FichaTecnicaPreview } from "./FichaTecnicaPreview";
 
 export function StockGlobalSimuladoView({
@@ -18,11 +20,19 @@ export function StockGlobalSimuladoView({
 }) {
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [origenVista, setOrigenVista] = useState<"auto" | "generador" | "corel">("auto");
 
   const stockTotal =
     producto.stockSimulado.almacenPrincipal + producto.stockSimulado.almacenSecundario;
 
-  const descargarFoto = async (formato: "jpg" | "png") => {
+  const mostrarConLogoCorel =
+    origenVista === "corel" ||
+    (origenVista === "auto" && Boolean(producto.fichaConLogoSubida?.dataUrl));
+  const mostrarSinLogoCorel =
+    origenVista === "corel" ||
+    (origenVista === "auto" && Boolean(producto.fichaSinLogoSubida?.dataUrl));
+
+  const descargarFoto = async (formato: "jpg" | "png" | "webp") => {
     const key = `foto-${formato}`;
     try {
       setOcupado(key);
@@ -37,7 +47,7 @@ export function StockGlobalSimuladoView({
 
   const descargarFicha = async (
     variante: "con-logo" | "sin-logo",
-    formato: "jpg" | "png" | "pdf"
+    formato: "jpg" | "png" | "pdf" | "webp"
   ) => {
     const key = `${variante}-${formato}`;
     try {
@@ -116,15 +126,35 @@ export function StockGlobalSimuladoView({
         </p>
       )}
 
-      {/* 3 Salidas generadas: carrusel horizontal en movil, grilla 3 columnas en desktop */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
+      {/* Selector de origen para presentacion: Automatico / CorelDRAW / Generador Web */}
+      <div className="space-y-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--text-primary)]">
-            Salidas generadas para el SKU {producto.sku}
+            Salidas WebP para el SKU {producto.sku}
           </h3>
-          <span className="text-xs text-[var(--text-secondary)] md:hidden">
-            Desliza horizontalmente &rarr;
-          </span>
+          <div className="inline-flex flex-wrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
+            {(
+              [
+                { id: "auto", label: "Automatico (prioriza CorelDRAW si existe)" },
+                { id: "corel", label: "Ver subida CorelDRAW" },
+                { id: "generador", label: "Ver Generador Web" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setOrigenVista(opt.id)}
+                className={cn(
+                  "min-h-9 rounded px-2.5 text-xs font-semibold transition-colors",
+                  origenVista === opt.id
+                    ? "bg-[var(--brand-primary)] text-white"
+                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 md:grid md:grid-cols-3 md:overflow-visible md:pb-0">
@@ -139,7 +169,7 @@ export function StockGlobalSimuladoView({
               </div>
               <CardTitle className="text-base">Foto fisica aislada</CardTitle>
               <CardDescription className="font-mono text-xs">
-                /catalogo-foto/{producto.sku}.jpg
+                /catalogo-foto/{producto.sku}.webp
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -158,10 +188,18 @@ export function StockGlobalSimuladoView({
                 <Button
                   variant="brand"
                   size="sm"
+                  loading={ocupado === "foto-webp"}
+                  onClick={() => descargarFoto("webp")}
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  WebP
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
                   loading={ocupado === "foto-jpg"}
                   onClick={() => descargarFoto("jpg")}
                 >
-                  <Download className="h-4 w-4" aria-hidden="true" />
                   JPG
                 </Button>
                 <Button
@@ -170,7 +208,6 @@ export function StockGlobalSimuladoView({
                   loading={ocupado === "foto-png"}
                   onClick={() => descargarFoto("png")}
                 >
-                  <Download className="h-4 w-4" aria-hidden="true" />
                   PNG
                 </Button>
               </div>
@@ -184,41 +221,60 @@ export function StockGlobalSimuladoView({
                 <Badge variant="success" className="font-mono">
                   fichas-foto
                 </Badge>
-                <span className="text-xs font-medium text-[var(--text-secondary)]">Con Logo</span>
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                  {mostrarConLogoCorel && producto.fichaConLogoSubida
+                    ? `CorelDRAW (${formatearBytes(producto.fichaConLogoSubida.pesoWebpBytes)})`
+                    : "Generador Web"}
+                </span>
               </div>
-              <CardTitle className="text-base">Ficha corporativa</CardTitle>
+              <CardTitle className="text-base">Ficha corporativa (Con Logo)</CardTitle>
               <CardDescription className="font-mono text-xs">
-                /fichas-foto/{producto.sku}.jpg
+                /fichas-foto/{producto.sku}.webp
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="max-h-64 overflow-y-auto rounded border border-[var(--border-subtle)]">
-                <div className="origin-top scale-[0.58] sm:scale-[0.65]">
-                  <FichaTecnicaPreview
-                    producto={producto}
-                    empresa={empresa}
-                    variante="con-logo"
-                    compacto
+              {mostrarConLogoCorel && producto.fichaConLogoSubida ? (
+                <div className="flex h-64 items-center justify-center rounded border border-[var(--border-subtle)] bg-white p-2">
+                  <img
+                    src={producto.fichaConLogoSubida.dataUrl}
+                    alt={`Ficha con logo ${producto.sku}`}
+                    className="max-h-full max-w-full object-contain"
                   />
                 </div>
-              </div>
+              ) : mostrarConLogoCorel ? (
+                <div className="flex h-64 items-center justify-center rounded border border-dashed border-[var(--border-subtle)] bg-[var(--bg-muted)] p-4 text-center text-xs text-[var(--text-secondary)]">
+                  No se subio archivo CorelDRAW para fichas-foto. Subelo en la pestana 1 o cambia a Generador Web.
+                </div>
+              ) : (
+                <div className="max-h-64 overflow-y-auto rounded border border-[var(--border-subtle)]">
+                  <div className="origin-top scale-[0.58] sm:scale-[0.65]">
+                    <FichaTecnicaPreview
+                      producto={producto}
+                      empresa={empresa}
+                      variante="con-logo"
+                      compacto
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="brand"
                   size="sm"
-                  loading={ocupado === "con-logo-jpg"}
-                  onClick={() => descargarFicha("con-logo", "jpg")}
+                  loading={ocupado === "con-logo-webp"}
+                  onClick={() => descargarFicha("con-logo", "webp")}
                 >
                   <Download className="h-4 w-4" aria-hidden="true" />
-                  JPG
+                  WebP
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
-                  loading={ocupado === "con-logo-png"}
-                  onClick={() => descargarFicha("con-logo", "png")}
+                  loading={ocupado === "con-logo-jpg"}
+                  onClick={() => descargarFicha("con-logo", "jpg")}
                 >
-                  PNG
+                  JPG
                 </Button>
                 <Button
                   variant="primary"
@@ -240,41 +296,60 @@ export function StockGlobalSimuladoView({
                 <Badge variant="warning" className="font-mono">
                   fichas-sinlogo
                 </Badge>
-                <span className="text-xs font-medium text-[var(--text-secondary)]">Sin Logo</span>
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                  {mostrarSinLogoCorel && producto.fichaSinLogoSubida
+                    ? `CorelDRAW (${formatearBytes(producto.fichaSinLogoSubida.pesoWebpBytes)})`
+                    : "Generador Web"}
+                </span>
               </div>
-              <CardTitle className="text-base">Ficha marca neutra</CardTitle>
+              <CardTitle className="text-base">Ficha marca neutra (Sin Logo)</CardTitle>
               <CardDescription className="font-mono text-xs">
-                /fichas-sinlogo/{producto.sku}.jpg
+                /fichas-sinlogo/{producto.sku}.webp
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="max-h-64 overflow-y-auto rounded border border-[var(--border-subtle)]">
-                <div className="origin-top scale-[0.58] sm:scale-[0.65]">
-                  <FichaTecnicaPreview
-                    producto={producto}
-                    empresa={empresa}
-                    variante="sin-logo"
-                    compacto
+              {mostrarSinLogoCorel && producto.fichaSinLogoSubida ? (
+                <div className="flex h-64 items-center justify-center rounded border border-[var(--border-subtle)] bg-white p-2">
+                  <img
+                    src={producto.fichaSinLogoSubida.dataUrl}
+                    alt={`Ficha sin logo ${producto.sku}`}
+                    className="max-h-full max-w-full object-contain"
                   />
                 </div>
-              </div>
+              ) : mostrarSinLogoCorel ? (
+                <div className="flex h-64 items-center justify-center rounded border border-dashed border-[var(--border-subtle)] bg-[var(--bg-muted)] p-4 text-center text-xs text-[var(--text-secondary)]">
+                  No se subio archivo CorelDRAW para fichas-sinlogo. Subelo en la pestana 1 o cambia a Generador Web.
+                </div>
+              ) : (
+                <div className="max-h-64 overflow-y-auto rounded border border-[var(--border-subtle)]">
+                  <div className="origin-top scale-[0.58] sm:scale-[0.65]">
+                    <FichaTecnicaPreview
+                      producto={producto}
+                      empresa={empresa}
+                      variante="sin-logo"
+                      compacto
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="brand"
                   size="sm"
-                  loading={ocupado === "sin-logo-jpg"}
-                  onClick={() => descargarFicha("sin-logo", "jpg")}
+                  loading={ocupado === "sin-logo-webp"}
+                  onClick={() => descargarFicha("sin-logo", "webp")}
                 >
                   <Download className="h-4 w-4" aria-hidden="true" />
-                  JPG
+                  WebP
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
-                  loading={ocupado === "sin-logo-png"}
-                  onClick={() => descargarFicha("sin-logo", "png")}
+                  loading={ocupado === "sin-logo-jpg"}
+                  onClick={() => descargarFicha("sin-logo", "jpg")}
                 >
-                  PNG
+                  JPG
                 </Button>
                 <Button
                   variant="primary"

@@ -1,5 +1,6 @@
 import { CATALOGO_ICONOS } from "./presets";
 import type {
+  AjusteEncuadreFoto,
   FormatoExportacion,
   MarcaEmpresaConfig,
   ProductoFichaLab,
@@ -48,7 +49,8 @@ function dibujarImagenContenida(
   y: number,
   w: number,
   h: number,
-  modo: "contain" | "cover"
+  modo: "contain" | "cover",
+  ajuste: AjusteEncuadreFoto = { zoom: 1, offsetX: 0, offsetY: 0 }
 ): void {
   const ratioImg = img.naturalWidth / Math.max(1, img.naturalHeight);
   const ratioCaja = w / Math.max(1, h);
@@ -78,8 +80,11 @@ function dibujarImagenContenida(
     }
   }
 
-  const dx = x + (w - drawW) / 2;
-  const dy = y + (h - drawH) / 2;
+  drawW *= ajuste.zoom;
+  drawH *= ajuste.zoom;
+
+  const dx = x + (w - drawW) / 2 + (w * ajuste.offsetX) / 100;
+  const dy = y + (h - drawH) / 2 + (h * ajuste.offsetY) / 100;
   ctx.drawImage(img, dx, dy, drawW, drawH);
   ctx.restore();
 }
@@ -97,11 +102,10 @@ export async function renderizarFichaCanvas(
 
   const acento = empresa.colorAcento || "#0f766e";
 
-  // Fondo blanco limpio
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-  // Banda superior geometrica (estilo industrial)
+  // Banda superior geometrica
   ctx.fillStyle = acento;
   ctx.beginPath();
   ctx.moveTo(0, 0);
@@ -111,7 +115,6 @@ export async function renderizarFichaCanvas(
   ctx.closePath();
   ctx.fill();
 
-  // Sub-linea pizarra
   ctx.fillStyle = "#0f172a";
   ctx.fillRect(0, 0, CANVAS_W, 12);
 
@@ -141,7 +144,6 @@ export async function renderizarFichaCanvas(
         const logoEmp = await cargarImagen(empresa.logoEmpresaDataUrl);
         dibujarImagenContenida(ctx, logoEmp, CANVAS_W - 390, 92, 322, 102, "contain");
       } catch {
-        // Fallback tipografico
         dibujarBadgeEmpresa(ctx, empresa, acento);
       }
     } else {
@@ -149,13 +151,13 @@ export async function renderizarFichaCanvas(
     }
   }
 
-  // Zona principal: Foto del producto (izquierda)
+  // Foto del producto
   const fotoX = 64;
   const fotoY = 235;
   const fotoW = 500;
   const fotoH = 650;
 
-  ctx.fillStyle = "#f8fafc";
+  ctx.fillStyle = "#ffffff";
   ctx.strokeStyle = "#e2e8f0";
   ctx.lineWidth = 2;
   ctx.fillRect(fotoX, fotoY, fotoW, fotoH);
@@ -171,7 +173,8 @@ export async function renderizarFichaCanvas(
         fotoY + 16,
         fotoW - 32,
         fotoH - 32,
-        producto.fotoAjuste
+        producto.fotoAjuste,
+        producto.fotoAjusteDetalle
       );
     } catch {
       ctx.fillStyle = "#94a3b8";
@@ -180,56 +183,66 @@ export async function renderizarFichaCanvas(
     }
   }
 
-  // Zona principal: Info tecnica (derecha)
+  // Info tecnica (derecha)
   const infoX = 604;
   const infoW = CANVAS_W - infoX - 64;
-  let cursorY = 275;
+  let cursorY = 270;
 
-  // Codigo SKU pill
-  ctx.fillStyle = "#f1f5f9";
-  ctx.fillRect(infoX, cursorY - 26, 190, 34);
-  ctx.fillStyle = "#334155";
-  ctx.font = "700 18px ui-monospace, monospace";
-  ctx.fillText(`SKU ${producto.sku}`, infoX + 14, cursorY - 3);
-  cursorY += 46;
-
-  // Modelo
   ctx.fillStyle = "#0f172a";
-  ctx.font = "900 42px system-ui, -apple-system, sans-serif";
+  ctx.fillRect(infoX, cursorY - 26, 178, 34);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "700 17px ui-monospace, monospace";
+  ctx.fillText(`SKU ${producto.sku}`, infoX + 12, cursorY - 4);
+  cursorY += 48;
+
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "900 44px system-ui, -apple-system, sans-serif";
   const lineasModelo = envolverTexto(ctx, producto.modelo.toUpperCase(), infoW);
   for (const linea of lineasModelo.slice(0, 2)) {
     ctx.fillText(linea, infoX, cursorY);
     cursorY += 48;
   }
-  cursorY += 6;
+  cursorY += 4;
 
-  // Banda de especificacion principal
+  // Banda industrial angular (esencia CorelDRAW)
   ctx.fillStyle = acento;
-  ctx.fillRect(infoX, cursorY, infoW, 56);
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "800 24px system-ui, -apple-system, sans-serif";
-  ctx.fillText(producto.especificacionPrincipal.toUpperCase(), infoX + 18, cursorY + 36);
-  cursorY += 94;
+  ctx.beginPath();
+  ctx.moveTo(infoX, cursorY);
+  ctx.lineTo(infoX + infoW, cursorY);
+  ctx.lineTo(infoX + infoW - 18, cursorY + 56);
+  ctx.lineTo(infoX, cursorY + 56);
+  ctx.closePath();
+  ctx.fill();
 
-  // Bullets descriptivos
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(infoX, cursorY, 8, 56);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 23px system-ui, -apple-system, sans-serif";
+  ctx.fillText(producto.especificacionPrincipal.toUpperCase(), infoX + 22, cursorY + 36);
+  cursorY += 96;
+
+  // Bullets con marcador cuadrado industrial
   ctx.font = "500 21px system-ui, -apple-system, sans-serif";
   for (const bullet of producto.bullets.slice(0, 3)) {
     if (!bullet.trim()) continue;
     ctx.fillStyle = acento;
-    ctx.beginPath();
-    ctx.arc(infoX + 8, cursorY - 7, 6, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillRect(infoX, cursorY - 16, 18, 18);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 14px system-ui, sans-serif";
+    ctx.fillText(">", infoX + 4, cursorY - 2);
 
     ctx.fillStyle = "#1e293b";
-    const lineasBullet = envolverTexto(ctx, bullet, infoW - 30);
+    ctx.font = "500 21px system-ui, -apple-system, sans-serif";
+    const lineasBullet = envolverTexto(ctx, bullet, infoW - 34);
     for (const lb of lineasBullet.slice(0, 3)) {
-      ctx.fillText(lb, infoX + 26, cursorY);
+      ctx.fillText(lb, infoX + 28, cursorY);
       cursorY += 30;
     }
     cursorY += 12;
   }
 
-  // Barra de iconos de atributos
+  // Barra de iconos
   const iconosVisibles = producto.iconos.slice(0, 4);
   if (iconosVisibles.length > 0) {
     const iconY = Math.max(cursorY + 12, 748);
@@ -264,7 +277,7 @@ export async function renderizarFichaCanvas(
     });
   }
 
-  // Tabla tecnica dinamica (2 pares por fila)
+  // Tabla tecnica dinamica
   const tablaX = 64;
   const tablaY = 930;
   const tablaW = CANVAS_W - 128;
@@ -272,7 +285,6 @@ export async function renderizarFichaCanvas(
   const specs = producto.especificaciones.slice(0, 12);
   const filas = Math.ceil(specs.length / 2);
 
-  // Titulo de seccion tabla
   ctx.fillStyle = "#0f172a";
   ctx.font = "800 20px system-ui, sans-serif";
   ctx.fillText("ESPECIFICACIONES TECNICAS", tablaX, tablaY - 16);
@@ -299,7 +311,7 @@ export async function renderizarFichaCanvas(
     }
   }
 
-  // Banda inferior geometrica
+  // Banda inferior
   ctx.fillStyle = acento;
   ctx.beginPath();
   ctx.moveTo(0, CANVAS_H - 94);
@@ -403,11 +415,7 @@ async function canvasABlob(canvas: HTMLCanvasElement, mime: string, quality?: nu
   });
 }
 
-/**
- * Construye un PDF 1.4 valido de una pagina con la imagen JPEG embebida (sin dependencias externas).
- */
 function construirPdfDesdeJpeg(jpegBytes: Uint8Array, widthPx: number, heightPx: number): Blob {
-  // Tamano A4 en puntos: 595.28 x 841.89
   const pageW = 595.28;
   const pageH = 841.89;
   const ratio = Math.min(pageW / widthPx, pageH / heightPx);
@@ -432,18 +440,14 @@ function construirPdfDesdeJpeg(jpegBytes: Uint8Array, widthPx: number, heightPx:
   };
 
   pushStr("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
-
   offsets.push(cursor);
   pushStr("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
-
   offsets.push(cursor);
   pushStr("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
-
   offsets.push(cursor);
   pushStr(
     `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
   );
-
   offsets.push(cursor);
   pushStr(
     `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${widthPx} /Height ${heightPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
@@ -473,7 +477,7 @@ export async function exportarFicha(
   producto: ProductoFichaLab,
   empresa: MarcaEmpresaConfig,
   variante: VarianteFicha,
-  formato: FormatoExportacion
+  formato: FormatoExportacion | "webp"
 ): Promise<void> {
   const canvas = await renderizarFichaCanvas(producto, empresa, variante);
   const sufijo = variante === "con-logo" ? "con-logo" : "sin-logo";
@@ -482,6 +486,12 @@ export async function exportarFicha(
   if (formato === "png") {
     const blob = await canvasABlob(canvas, "image/png");
     descargarBlob(blob, `${nombreBase}.png`);
+    return;
+  }
+
+  if (formato === "webp") {
+    const blob = await canvasABlob(canvas, "image/webp", 0.9);
+    descargarBlob(blob, `${nombreBase}.webp`);
     return;
   }
 
@@ -498,7 +508,7 @@ export async function exportarFicha(
 
 export async function exportarFotoProducto(
   producto: ProductoFichaLab,
-  formato: "jpg" | "png"
+  formato: "jpg" | "png" | "webp"
 ): Promise<void> {
   if (!producto.fotoProductoDataUrl) {
     throw new Error("No hay foto del producto cargada para exportar.");
@@ -510,11 +520,25 @@ export async function exportarFotoProducto(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Contexto Canvas 2D no disponible.");
 
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, 1000, 1000);
-  dibujarImagenContenida(ctx, img, 40, 40, 920, 920, producto.fotoAjuste);
+  if (formato === "jpg") {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 1000, 1000);
+  } else {
+    ctx.clearRect(0, 0, 1000, 1000);
+  }
+  dibujarImagenContenida(
+    ctx,
+    img,
+    40,
+    40,
+    920,
+    920,
+    producto.fotoAjuste,
+    producto.fotoAjusteDetalle
+  );
 
-  const mime = formato === "png" ? "image/png" : "image/jpeg";
-  const blob = await canvasABlob(canvas, mime, formato === "jpg" ? 0.92 : undefined);
+  const mime =
+    formato === "png" ? "image/png" : formato === "webp" ? "image/webp" : "image/jpeg";
+  const blob = await canvasABlob(canvas, mime, formato === "png" ? undefined : 0.9);
   descargarBlob(blob, `${producto.sku}.${formato}`);
 }

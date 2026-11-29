@@ -21,6 +21,23 @@ export interface MarcaEmpresaConfig {
   colorAcento: string;
 }
 
+export interface ArchivoSubidoWebp {
+  dataUrl: string;
+  nombreArchivo: string;
+  formatoOriginal: string;
+  pesoOriginalBytes: number;
+  pesoWebpBytes: number;
+  anchoPx: number;
+  altoPx: number;
+  actualizadoEn: string;
+}
+
+export interface AjusteEncuadreFoto {
+  zoom: number;
+  offsetX: number;
+  offsetY: number;
+}
+
 export interface ProductoFichaLab {
   id: string;
   sku: string;
@@ -35,7 +52,13 @@ export interface ProductoFichaLab {
   fotoProductoDataUrl: string | null;
   fotoNombreArchivo: string | null;
   fotoPesoBytes: number | null;
+  fotoPesoOriginalBytes?: number | null;
+  fotoFormatoOriginal?: string | null;
+  fotoDimensiones?: { w: number; h: number } | null;
   fotoAjuste: "contain" | "cover";
+  fotoAjusteDetalle?: AjusteEncuadreFoto;
+  fichaConLogoSubida?: ArchivoSubidoWebp | null;
+  fichaSinLogoSubida?: ArchivoSubidoWebp | null;
   stockSimulado: {
     almacenPrincipal: number;
     almacenSecundario: number;
