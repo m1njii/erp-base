@@ -33,6 +33,7 @@ export const GuardarPedidoSchema = z.object({
     listaPrecioId: UuidSchema.optional(),
     monedaFacturacion: MonedaSchema.default("USD"),
     esExportacionFob: z.boolean().default(false),
+    adelantoUsd: z.coerce.number().min(0).max(10000000).default(0),
     ordenCompraCliente: z.string().trim().max(50).optional(),
     observacionesDespachoPago: z.string().trim().max(1000).optional(),
     requiereGuia: z.boolean().default(true),

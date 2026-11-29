@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   BookmarkCheck,
   CheckCircle2,
+  Download,
   FileCheck2,
   FileText,
   MapPin,
@@ -17,6 +18,7 @@ import {
   Save,
   Search,
   Send,
+  Share2,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -90,7 +92,36 @@ interface LineaEditor {
   precioMinimoUsd: number;
   stockDisponibleTienda: number;
   zonas: ZonaAsignadaLinea[];
+  zonasEditadasManualmente: boolean;
   stockZonasDisponibles: ZonaDisponibleItem[];
+}
+
+function autoAsignarZonasParaCantidad(
+  cantidad: number,
+  zonasDisponibles: ZonaDisponibleItem[]
+): ZonaAsignadaLinea[] {
+  let restante = Math.max(0, Math.trunc(cantidad));
+  const resultado: ZonaAsignadaLinea[] = [];
+  const ordenadas = [...zonasDisponibles].sort((a, b) => {
+    if (a.es_zona_defecto !== b.es_zona_defecto) {
+      return a.es_zona_defecto ? -1 : 1;
+    }
+    return b.cantidad_disponible - a.cantidad_disponible;
+  });
+
+  for (const z of ordenadas) {
+    if (restante <= 0) break;
+    if (z.cantidad_disponible <= 0) continue;
+    const tomar = Math.min(restante, z.cantidad_disponible);
+    resultado.push({
+      zonaId: z.zona_id,
+      codigoZona: z.codigo_zona,
+      cantidadAsignada: tomar,
+    });
+    restante -= tomar;
+  }
+
+  return resultado;
 }
 
 function construirLineasIniciales(
@@ -98,45 +129,50 @@ function construirLineasIniciales(
   esAdmin: boolean
 ): LineaEditor[] {
   if (!detalle) return [];
-  return detalle.items.map(({ item, producto, zonasAsignadas, stockZonasDisponibles }) => {
-    const costo =
-      esAdmin && "costo_unitario_usd" in item && item.costo_unitario_usd !== null
-        ? Number(item.costo_unitario_usd)
-        : 0;
-    const stockTienda = stockZonasDisponibles.reduce(
-      (acc, z) => acc + Number(z.cantidad_disponible ?? 0),
-      0
-    );
-    // Estimamos umbral semaforo coherente con el estado guardado si aun no se consulta catalogo
-    const pu = Number(item.pu_usd_con_igv);
-    const precioLista =
-      item.semaforo_precio === "OPTIMO" ? pu : redondear(pu * 1.05, 4);
-    const precioMinimo =
-      item.semaforo_precio === "REQUIERE_AUTORIZACION"
-        ? redondear(pu * 1.02, 4)
-        : pu;
+  return detalle.items.map(
+    ({ item, producto, stockDisponibleTienda, zonasAsignadas, stockZonasDisponibles }) => {
+      const costo =
+        esAdmin && "costo_unitario_usd" in item && item.costo_unitario_usd !== null
+          ? Number(item.costo_unitario_usd)
+          : 0;
+      const stockTienda = Number(
+        stockDisponibleTienda ??
+          stockZonasDisponibles.reduce(
+            (acc, z) => acc + Number(z.cantidad_disponible ?? 0),
+            0
+          )
+      );
+      const pu = Number(item.pu_usd_con_igv);
+      const precioLista =
+        item.semaforo_precio === "OPTIMO" ? pu : redondear(pu * 1.05, 4);
+      const precioMinimo =
+        item.semaforo_precio === "REQUIERE_AUTORIZACION"
+          ? redondear(pu * 1.02, 4)
+          : pu;
 
-    return {
-      localId: item.id,
-      productoId: item.producto_id,
-      codigo: producto?.codigo ?? "00000000",
-      descripcion: producto?.descripcion ?? "Producto",
-      medidaBusqueda: producto?.medida_busqueda ?? null,
-      pesoUnitarioKg: producto?.peso_kg ?? Number(item.peso_unitario_kg ?? 0),
-      cantidad: Number(item.cantidad),
-      puUsdConIgv: pu,
-      costoUnitarioUsd: costo,
-      precioListaUsd: precioLista,
-      precioMinimoUsd: precioMinimo,
-      stockDisponibleTienda: stockTienda,
-      zonas: zonasAsignadas.map((z) => ({
-        zonaId: z.zona_id,
-        codigoZona: z.codigo_zona,
-        cantidadAsignada: z.cantidad_asignada,
-      })),
-      stockZonasDisponibles,
-    };
-  });
+      return {
+        localId: item.id,
+        productoId: item.producto_id,
+        codigo: producto?.codigo ?? "00000000",
+        descripcion: producto?.descripcion ?? "Producto",
+        medidaBusqueda: producto?.medida_busqueda ?? null,
+        pesoUnitarioKg: producto?.peso_kg ?? Number(item.peso_unitario_kg ?? 0),
+        cantidad: Number(item.cantidad),
+        puUsdConIgv: pu,
+        costoUnitarioUsd: costo,
+        precioListaUsd: precioLista,
+        precioMinimoUsd: precioMinimo,
+        stockDisponibleTienda: stockTienda,
+        zonas: zonasAsignadas.map((z) => ({
+          zonaId: z.zona_id,
+          codigoZona: z.codigo_zona,
+          cantidadAsignada: z.cantidad_asignada,
+        })),
+        zonasEditadasManualmente: false,
+        stockZonasDisponibles,
+      };
+    }
+  );
 }
 
 function clienteDesdeDetalle(
@@ -214,6 +250,22 @@ export function EditorPedido({
   });
 
   const esAdmin = contexto.perfil.rol === "ADMIN";
+  const habilitarBorradores =
+    contexto.configuracionOperativa.habilitar_borradores_ventas;
+  const habilitarExportacionFob =
+    contexto.configuracionOperativa.habilitar_exportacion_fob;
+  const aprobacionesRequeridas =
+    detalleInicial?.aprobacionesRequeridas ??
+    contexto.configuracionOperativa.aprobaciones_requeridas_pedido;
+  const aprobacionesRegistradas = detalleInicial?.aprobaciones ?? [];
+  const esUsuarioAprobacionDirecta =
+    contexto.configuracionOperativa.usuarios_aprobacion_directa.includes(
+      contexto.perfil.id
+    );
+  const usuarioYaAprobo = aprobacionesRegistradas.some(
+    (ap) => ap.usuario_id === contexto.perfil.id
+  );
+
   const puedeCrearOEditar =
     contexto.perfil.rol === "ADMIN" ||
     contexto.perfil.rol === "VENDEDOR" ||
@@ -221,6 +273,10 @@ export function EditorPedido({
   const puedeAprobarOFacturar =
     contexto.perfil.rol === "ADMIN" ||
     contexto.perfil.rol === "CAJA_CREDITOS";
+  const puedeAprobarPedido =
+    puedeAprobarOFacturar ||
+    esUsuarioAprobacionDirecta ||
+    (aprobacionesRequeridas > 1 && contexto.perfil.rol === "VENDEDOR");
 
   const pedidoActual = detalleInicial?.pedido ?? null;
   const pedidoInterno = esPedidoInterno(pedidoActual) ? pedidoActual : null;
@@ -309,6 +365,13 @@ export function EditorPedido({
         ? pedidoActual.observaciones_despacho_pago ?? ""
         : ""
     );
+  const [adelantoUsd, setAdelantoUsd] = useState<string>(() => {
+    const val =
+      pedidoActual && "adelanto_usd" in pedidoActual
+        ? Number(pedidoActual.adelanto_usd ?? 0)
+        : 0;
+    return val > 0 ? val.toFixed(2) : "0";
+  });
   const [requiereGuia, setRequiereGuia] = useState<boolean>(
     pedidoInterno ? pedidoInterno.requiere_guia : true
   );
@@ -465,6 +528,15 @@ export function EditorPedido({
       stSede && "stock_disponible" in stSede
         ? Number(stSede.stock_disponible)
         : 0;
+
+    if (stockDisp <= 0) {
+      setMensajeError(
+        `El producto ${prod.codigo} no tiene stock disponible en la sede activa (En stock: 0).`
+      );
+      setDropdownProductosAbierto(false);
+      return;
+    }
+
     const costoUsd =
       esAdmin && stSede && "costo_promedio_usd" in stSede
         ? Number(stSede.costo_promedio_usd)
@@ -488,18 +560,9 @@ export function EditorPedido({
         cantidad_disponible: z.cantidad_disponible,
       }));
 
-    // Auto-asignar 1 unidad desde la primera zona disponible si existe
-    const zonasIniciales: ZonaAsignadaLinea[] =
-      zonasSede.length > 0
-        ? [
-            {
-              zonaId: zonasSede[0].zona_id,
-              codigoZona: zonasSede[0].codigo_zona,
-              cantidadAsignada: 1,
-            },
-          ]
-        : [];
+    const zonasIniciales = autoAsignarZonasParaCantidad(1, zonasSede);
 
+    setMensajeError(null);
     setLineas((prev) => [
       ...prev,
       {
@@ -516,11 +579,51 @@ export function EditorPedido({
         precioMinimoUsd,
         stockDisponibleTienda: stockDisp,
         zonas: zonasIniciales,
+        zonasEditadasManualmente: false,
         stockZonasDisponibles: zonasSede,
       },
     ]);
     setDropdownProductosAbierto(false);
     setBusquedaProducto("");
+  };
+
+  const actualizarCantidadLinea = (localId: string, rawValue: string) => {
+    const parsed = Number.parseInt(rawValue || "1", 10);
+    const baseQty = Number.isFinite(parsed) ? Math.max(1, parsed) : 1;
+
+    setLineas((prev) =>
+      prev.map((x) => {
+        if (x.localId !== localId) return x;
+        const maxPermitido = Math.max(0, x.stockDisponibleTienda);
+        if (maxPermitido > 0 && baseQty > maxPermitido) {
+          setMensajeError(
+            `Stock insuficiente para ${x.codigo}: maximo disponible en sede es ${maxPermitido}.`
+          );
+          const qtyTope = maxPermitido;
+          return {
+            ...x,
+            cantidad: qtyTope,
+            zonas: x.zonasEditadasManualmente
+              ? x.zonas
+              : autoAsignarZonasParaCantidad(qtyTope, x.stockZonasDisponibles),
+          };
+        }
+        if (maxPermitido === 0) {
+          setMensajeError(
+            `El producto ${x.codigo} tiene 0 unidades disponibles en la sede activa.`
+          );
+          return x;
+        }
+        setMensajeError(null);
+        return {
+          ...x,
+          cantidad: baseQty,
+          zonas: x.zonasEditadasManualmente
+            ? x.zonas
+            : autoAsignarZonasParaCantidad(baseQty, x.stockZonasDisponibles),
+        };
+      })
+    );
   };
 
   // Calculo fiscal bimoneda en tiempo real usando src/lib/calculo-fiscal.ts
@@ -538,9 +641,10 @@ export function EditorPedido({
     );
   }, [lineas, tcTienda]);
 
+  const fobsAplicable = habilitarExportacionFob && esExportacionFob;
   const totales = useMemo(
-    () => calcularTotalesPedido(calculosPorLinea, esExportacionFob),
-    [calculosPorLinea, esExportacionFob]
+    () => calcularTotalesPedido(calculosPorLinea, fobsAplicable),
+    [calculosPorLinea, fobsAplicable]
   );
 
   const guardarReceptorRapido = async () => {
@@ -597,6 +701,15 @@ export function EditorPedido({
       return;
     }
 
+    for (const l of lineas) {
+      if (l.cantidad > l.stockDisponibleTienda) {
+        setMensajeError(
+          `El producto ${l.codigo} excede el stock disponible en sede (${l.cantidad} > ${l.stockDisponibleTienda}).`
+        );
+        return;
+      }
+    }
+
     if (accion === "GENERAR_SEPARACION") {
       for (const l of lineas) {
         const sumaZonas = l.zonas.reduce(
@@ -631,7 +744,8 @@ export function EditorPedido({
               : undefined,
           listaPrecioId: listaPrecioId || undefined,
           monedaFacturacion,
-          esExportacionFob,
+          esExportacionFob: fobsAplicable,
+          adelantoUsd: Math.max(0, Number(adelantoUsd || 0)),
           ordenCompraCliente: ordenCompraCliente.trim() || undefined,
           observacionesDespachoPago:
             observacionesDespachoPago.trim() || undefined,
@@ -789,16 +903,18 @@ export function EditorPedido({
                   <span>Generar Proforma</span>
                 </Button>
 
-                <Button
-                  variant="primary"
-                  size="sm"
-                  loading={enviandoAccion === "GUARDAR_BORRADOR"}
-                  disabled={Boolean(enviandoAccion)}
-                  onClick={() => ejecutarAccionPedido("GUARDAR_BORRADOR")}
-                >
-                  <Save className="h-4 w-4" aria-hidden="true" />
-                  <span>Grabar Pedido</span>
-                </Button>
+                {habilitarBorradores ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    loading={enviandoAccion === "GUARDAR_BORRADOR"}
+                    disabled={Boolean(enviandoAccion)}
+                    onClick={() => ejecutarAccionPedido("GUARDAR_BORRADOR")}
+                  >
+                    <Save className="h-4 w-4" aria-hidden="true" />
+                    <span>Grabar Pedido</span>
+                  </Button>
+                ) : null}
 
                 <Button
                   variant={modoInicial === "separacion" ? "brand" : "outline"}
@@ -825,7 +941,8 @@ export function EditorPedido({
             ) : null}
 
             {pedidoActual &&
-            puedeAprobarOFacturar &&
+            puedeAprobarPedido &&
+            !usuarioYaAprobo &&
             ["BORRADOR", "SEPARADO", "PENDIENTE_APROBACION"].includes(
               pedidoActual.estado
             ) ? (
@@ -835,7 +952,11 @@ export function EditorPedido({
                 onClick={() => setModalAprobarAbierto(true)}
               >
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                <span>Aprobar Pedido</span>
+                <span>
+                  {aprobacionesRequeridas > 1 && !esUsuarioAprobacionDirecta
+                    ? `Aprobar (${aprobacionesRegistradas.length}/${aprobacionesRequeridas})`
+                    : "Aprobar Pedido"}
+                </span>
               </Button>
             ) : null}
 
@@ -854,69 +975,156 @@ export function EditorPedido({
           </div>
         </div>
 
-        {/* Enlaces Directos PDF A4 / Ticket cuando el pedido existe */}
+        {/* Enlaces Directos PDF A4 / Ticket + Descarga Binaria + WhatsApp */}
         {pedidoActual ? (
-          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3 text-xs">
-            <span className="font-semibold text-[var(--text-secondary)]">
-              Impresion directa:
-            </span>
-            <a
-              href={`/api/documentos/${tipoPdfPedido}/${pedidoActual.id}/pdf?formato=a4`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
-            >
-              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{pedidoActual.tipo} A4</span>
-            </a>
-            <a
-              href={`/api/documentos/${tipoPdfPedido}/${pedidoActual.id}/pdf?formato=ticket`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
-            >
-              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{pedidoActual.tipo} Ticket</span>
-            </a>
-
-            {detalleInicial?.comprobantes.map((comp) => (
-              <div key={comp.id} className="inline-flex items-center gap-1.5">
-                <a
-                  href={`/api/documentos/${comp.tipo.toLowerCase()}/${comp.id}/pdf?formato=a4`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[var(--brand-steel)] px-3 font-semibold text-white"
-                >
-                  <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    {comp.numero_formateado} A4 ({comp.estado_tributario})
-                  </span>
-                </a>
-                <a
-                  href={`/api/documentos/${comp.tipo.toLowerCase()}/${comp.id}/pdf?formato=ticket`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-9 items-center gap-1 rounded-md border border-[var(--brand-steel)] px-2.5 font-semibold text-[var(--brand-steel)]"
-                >
-                  <span>Ticket</span>
-                </a>
-              </div>
-            ))}
-
-            {detalleInicial?.guias.map((g) => (
+          <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-[var(--text-secondary)]">
+                Documentos:
+              </span>
               <a
-                key={g.id}
-                href={`/api/documentos/guia/${g.id}/pdf?formato=a4`}
+                href={`/api/documentos/${tipoPdfPedido}/${pedidoActual.id}/pdf?formato=a4&download=1`}
+                download={`${pedidoActual.tipo.toLowerCase()}-${pedidoActual.numero_pedido}.pdf`}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[var(--brand-primary)] px-3 font-semibold text-white hover:bg-[var(--brand-primary-hover)]"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Descargar {pedidoActual.tipo} PDF</span>
+              </a>
+              <a
+                href={`/api/documentos/${tipoPdfPedido}/${pedidoActual.id}/pdf?formato=a4`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[var(--brand-crimson)] px-3 font-semibold text-white"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
               >
                 <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  Guia {g.serie}-{g.correlativo} A4
-                </span>
+                <span>{pedidoActual.tipo} A4</span>
               </a>
-            ))}
+              <a
+                href={`/api/documentos/${tipoPdfPedido}/${pedidoActual.id}/pdf?formato=ticket`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+              >
+                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{pedidoActual.tipo} Ticket</span>
+              </a>
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(
+                  `Hola, adjunto ${pedidoActual.tipo} #${pedidoActual.numero_pedido} por ${
+                    monedaFacturacion === "PEN"
+                      ? `S/ ${totales.totalPen.toFixed(2)}`
+                      : `US$ ${totales.totalUsd.toFixed(2)}`
+                  }. Descargar PDF: ${
+                    typeof window !== "undefined" ? window.location.origin : ""
+                  }/api/documentos/${tipoPdfPedido}/${pedidoActual.id}/pdf?formato=a4&download=1`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-emerald-600/40 bg-emerald-50 px-3 font-semibold text-emerald-800 hover:bg-emerald-100"
+              >
+                <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>WhatsApp</span>
+              </a>
+
+              {detalleInicial?.comprobantes.map((comp) => (
+                <div key={comp.id} className="inline-flex flex-wrap items-center gap-1.5">
+                  <a
+                    href={`/api/documentos/${comp.tipo.toLowerCase()}/${comp.id}/pdf?formato=a4&download=1`}
+                    download={`${comp.numero_formateado}.pdf`}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[var(--brand-primary)] px-3 font-semibold text-white"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>PDF {comp.numero_formateado}</span>
+                  </a>
+                  <a
+                    href={`/api/documentos/${comp.tipo.toLowerCase()}/${comp.id}/pdf?formato=a4`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[var(--brand-steel)] px-3 font-semibold text-white"
+                  >
+                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {comp.numero_formateado} A4 ({comp.estado_tributario})
+                    </span>
+                  </a>
+                  <a
+                    href={`/api/documentos/${comp.tipo.toLowerCase()}/${comp.id}/pdf?formato=ticket`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-9 items-center gap-1 rounded-md border border-[var(--brand-steel)] px-2.5 font-semibold text-[var(--brand-steel)]"
+                  >
+                    <span>Ticket</span>
+                  </a>
+                </div>
+              ))}
+
+              {detalleInicial?.guias.map((g) => (
+                <div key={g.id} className="inline-flex flex-wrap items-center gap-1.5">
+                  <a
+                    href={`/api/documentos/guia/${g.id}/pdf?formato=a4&download=1`}
+                    download={`guia-${g.serie}-${g.correlativo}.pdf`}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[var(--brand-crimson)] px-3 font-semibold text-white"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      PDF Guia {g.serie}-{g.correlativo}
+                    </span>
+                  </a>
+                  <a
+                    href={`/api/documentos/guia/${g.id}/pdf?formato=a4`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--brand-crimson)] px-3 font-semibold text-[var(--brand-crimson)]"
+                  >
+                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>A4</span>
+                  </a>
+                  <a
+                    href={`/api/documentos/guia/${g.id}/pdf?formato=ticket`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--border-control)] px-2.5 font-semibold text-[var(--text-primary)]"
+                  >
+                    <span>Ticket</span>
+                  </a>
+                </div>
+              ))}
+            </div>
+
+            {aprobacionesRegistradas.length > 0 ||
+            aprobacionesRequeridas > 1 ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-3 py-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                  <ShieldCheck
+                    className="h-4 w-4 text-[var(--brand-primary)]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Aprobaciones ({aprobacionesRegistradas.length}/
+                    {aprobacionesRequeridas}):
+                  </span>
+                </span>
+                {aprobacionesRegistradas.length === 0 ? (
+                  <span className="text-[var(--text-secondary)]">
+                    Sin aprobaciones registradas aun.
+                  </span>
+                ) : (
+                  aprobacionesRegistradas.map((ap) => (
+                    <Badge key={ap.id} variant="success" className="font-tabular">
+                      {ap.usuario_nombre}
+                      {ap.es_aprobacion_directa ? " · Directa" : ""} ·{" "}
+                      {new Date(ap.creado_en).toLocaleString("es-PE", {
+                        timeZone: "America/Lima",
+                        day: "2-digit",
+                        month: "2-digit",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </Badge>
+                  ))
+                )}
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -941,7 +1149,7 @@ export function EditorPedido({
       </section>
 
       {/* Cabecera Comercial, Crediticia y Logistica */}
-      <Card>
+      <Card className={dropdownClientesAbierto ? "relative z-30" : undefined}>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">
             Cabecera Comercial, Crediticia y Logistica
@@ -950,77 +1158,79 @@ export function EditorPedido({
         <CardContent className="space-y-4">
           {/* Seleccion de Cliente + Alta Rapida (+) */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-            <div ref={clienteBoxRef} className="relative lg:col-span-6">
+            <div className="lg:col-span-6">
               <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
                 Cliente (RUC / DNI / Razon Social) *
               </label>
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Search
-                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    value={busquedaCliente}
-                    disabled={!editable}
-                    onFocus={() => setDropdownClientesAbierto(true)}
-                    onChange={(e) => {
-                      setBusquedaCliente(e.target.value);
-                      setDropdownClientesAbierto(true);
-                    }}
-                    placeholder={
-                      clienteSeleccionado
-                        ? `${clienteSeleccionado.numero_documento} — ${clienteSeleccionado.razon_social}`
-                        : "Buscar cliente por RUC, DNI o nombre..."
-                    }
-                    className="pl-9"
-                  />
+              <div ref={clienteBoxRef} className="relative z-40">
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <Search
+                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]"
+                      aria-hidden="true"
+                    />
+                    <Input
+                      value={busquedaCliente}
+                      disabled={!editable}
+                      onFocus={() => setDropdownClientesAbierto(true)}
+                      onChange={(e) => {
+                        setBusquedaCliente(e.target.value);
+                        setDropdownClientesAbierto(true);
+                      }}
+                      placeholder={
+                        clienteSeleccionado
+                          ? `${clienteSeleccionado.numero_documento} - ${clienteSeleccionado.razon_social}`
+                          : "Buscar cliente por RUC, DNI o nombre..."
+                      }
+                      className="pl-9"
+                    />
+                  </div>
+                  {editable ? (
+                    <Button
+                      variant="brand"
+                      size="md"
+                      onClick={() => setModalClienteAbierto(true)}
+                      title="Alta rapida de cliente"
+                      aria-label="Alta rapida de cliente"
+                      className="shrink-0 px-3"
+                    >
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  ) : null}
                 </div>
-                {editable ? (
-                  <Button
-                    variant="brand"
-                    size="md"
-                    onClick={() => setModalClienteAbierto(true)}
-                    title="Alta rapida de cliente"
-                    aria-label="Alta rapida de cliente"
-                    className="shrink-0 px-3"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                  </Button>
+
+                {dropdownClientesAbierto && editable ? (
+                  <div className="absolute left-0 right-12 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-lg border border-[var(--border-control)] bg-[var(--bg-surface)] shadow-xl divide-y divide-[var(--border-subtle)]">
+                    {clientesSugeridos.length === 0 ? (
+                      <p className="p-3 text-xs text-[var(--text-secondary)]">
+                        No se encontraron clientes. Use + para crear uno nuevo.
+                      </p>
+                    ) : (
+                      clientesSugeridos.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => seleccionarCliente(c)}
+                          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--bg-muted)] cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-bold text-[var(--text-primary)]">
+                              {c.razon_social}
+                            </p>
+                            <p className="font-tabular text-[var(--text-secondary)]">
+                              {c.tipo_documento} {c.numero_documento} ·{" "}
+                              {c.condicion_habitual}
+                            </p>
+                          </div>
+                          {c.es_moroso ? (
+                            <Badge variant="danger">Moroso</Badge>
+                          ) : null}
+                        </button>
+                      ))
+                    )}
+                  </div>
                 ) : null}
               </div>
-
-              {dropdownClientesAbierto && editable ? (
-                <div className="absolute left-0 right-12 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-lg border border-[var(--border-control)] bg-[var(--bg-surface)] shadow-xl divide-y divide-[var(--border-subtle)]">
-                  {clientesSugeridos.length === 0 ? (
-                    <p className="p-3 text-xs text-[var(--text-secondary)]">
-                      No se encontraron clientes. Use + para crear uno nuevo.
-                    </p>
-                  ) : (
-                    clientesSugeridos.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => seleccionarCliente(c)}
-                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--bg-muted)] cursor-pointer"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate font-bold text-[var(--text-primary)]">
-                            {c.razon_social}
-                          </p>
-                          <p className="font-tabular text-[var(--text-secondary)]">
-                            {c.tipo_documento} {c.numero_documento} ·{" "}
-                            {c.condicion_habitual}
-                          </p>
-                        </div>
-                        {c.es_moroso ? (
-                          <Badge variant="danger">Moroso</Badge>
-                        ) : null}
-                      </button>
-                    ))
-                  )}
-                </div>
-              ) : null}
 
               {clienteSeleccionado ? (
                 <div className="mt-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-2.5 text-xs">
@@ -1356,9 +1566,9 @@ export function EditorPedido({
             </div>
           </div>
 
-          {/* Observaciones + Exportacion FOB */}
+          {/* Observaciones + Adelanto Separacion + Exportacion FOB */}
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-            <div className="lg:col-span-9">
+            <div className={habilitarExportacionFob ? "lg:col-span-6" : "lg:col-span-9"}>
               <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
                 Observaciones de Despacho o Pagos
               </label>
@@ -1369,24 +1579,44 @@ export function EditorPedido({
                 placeholder="Indicaciones de entrega, horario, voucher o referencia..."
               />
             </div>
-            <div className="flex items-end lg:col-span-3">
-              <label className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)]">
-                <input
-                  type="checkbox"
-                  disabled={!editable}
-                  checked={esExportacionFob}
-                  onChange={(e) => setEsExportacionFob(e.target.checked)}
-                  className="h-4 w-4 accent-[var(--brand-steel)]"
-                />
-                <span>Exportacion FOB (IGV 0%)</span>
+            <div className="lg:col-span-3">
+              <label
+                htmlFor="editor-adelanto-usd"
+                className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]"
+              >
+                Adelanto Separacion (US$)
               </label>
+              <Input
+                id="editor-adelanto-usd"
+                type="number"
+                min={0}
+                step="0.01"
+                disabled={!editable}
+                value={adelantoUsd}
+                onChange={(e) => setAdelantoUsd(e.target.value)}
+                className="font-tabular"
+              />
             </div>
+            {habilitarExportacionFob ? (
+              <div className="flex items-end lg:col-span-3">
+                <label className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)]">
+                  <input
+                    type="checkbox"
+                    disabled={!editable}
+                    checked={esExportacionFob}
+                    onChange={(e) => setEsExportacionFob(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--brand-steel)]"
+                  />
+                  <span>Exportacion FOB (IGV 0%)</span>
+                </label>
+              </div>
+            ) : null}
           </div>
         </CardContent>
       </Card>
 
       {/* Grilla de Items Bimoneda + Selector de Zonas */}
-      <Card>
+      <Card className={dropdownProductosAbierto ? "relative z-30" : undefined}>
         <CardHeader className="pb-3">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <CardTitle className="text-base">
@@ -1395,7 +1625,7 @@ export function EditorPedido({
             </CardTitle>
 
             {editable ? (
-              <div ref={productoBoxRef} className="relative w-full md:max-w-md">
+              <div ref={productoBoxRef} className="relative z-40 w-full md:max-w-md">
                 <Search
                   className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]"
                   aria-hidden="true"
@@ -1412,7 +1642,7 @@ export function EditorPedido({
                 />
 
                 {dropdownProductosAbierto ? (
-                  <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-lg border border-[var(--border-control)] bg-[var(--bg-surface)] shadow-xl divide-y divide-[var(--border-subtle)]">
+                  <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-lg border border-[var(--border-control)] bg-[var(--bg-surface)] shadow-xl divide-y divide-[var(--border-subtle)]">
                     {productosSugeridos.length === 0 ? (
                       <p className="p-3 text-xs text-[var(--text-secondary)]">
                         Sin productos encontrados.
@@ -1517,6 +1747,16 @@ export function EditorPedido({
                           <p className="text-sm font-semibold text-[var(--text-primary)]">
                             {linea.descripcion}
                           </p>
+                          <p
+                            className={cn(
+                              "mt-0.5 font-tabular text-xs font-semibold",
+                              linea.stockDisponibleTienda > 0
+                                ? "text-[var(--status-success-fg)]"
+                                : "text-[var(--status-danger-fg)]"
+                            )}
+                          >
+                            En stock: {linea.stockDisponibleTienda}
+                          </p>
                         </div>
                         {editable ? (
                           <button
@@ -1542,21 +1782,12 @@ export function EditorPedido({
                           <Input
                             type="number"
                             min={1}
+                            max={Math.max(1, linea.stockDisponibleTienda)}
                             disabled={!editable}
                             value={linea.cantidad}
-                            onChange={(e) => {
-                              const qty = Math.max(
-                                1,
-                                Number.parseInt(e.target.value || "1", 10)
-                              );
-                              setLineas((prev) =>
-                                prev.map((x) =>
-                                  x.localId === linea.localId
-                                    ? { ...x, cantidad: qty }
-                                    : x
-                                )
-                              );
-                            }}
+                            onChange={(e) =>
+                              actualizarCantidadLinea(linea.localId, e.target.value)
+                            }
                             className="font-tabular text-right"
                           />
                         </div>
@@ -1728,26 +1959,27 @@ export function EditorPedido({
                             <div className="text-xs font-semibold text-[var(--text-primary)]">
                               {linea.descripcion}
                             </div>
+                            <div
+                              className={cn(
+                                "mt-0.5 font-tabular text-[11px] font-semibold",
+                                linea.stockDisponibleTienda > 0
+                                  ? "text-[var(--status-success-fg)]"
+                                  : "text-[var(--status-danger-fg)]"
+                              )}
+                            >
+                              En stock: {linea.stockDisponibleTienda}
+                            </div>
                           </TableCell>
                           <TableCell>
                             <Input
                               type="number"
                               min={1}
+                              max={Math.max(1, linea.stockDisponibleTienda)}
                               disabled={!editable}
                               value={linea.cantidad}
-                              onChange={(e) => {
-                                const qty = Math.max(
-                                  1,
-                                  Number.parseInt(e.target.value || "1", 10)
-                                );
-                                setLineas((prev) =>
-                                  prev.map((x) =>
-                                    x.localId === linea.localId
-                                      ? { ...x, cantidad: qty }
-                                      : x
-                                  )
-                                );
-                              }}
+                              onChange={(e) =>
+                                actualizarCantidadLinea(linea.localId, e.target.value)
+                              }
                               className="min-h-9 w-20 text-right font-tabular text-xs"
                               aria-label={`Cantidad para ${linea.codigo}`}
                             />
@@ -1915,7 +2147,7 @@ export function EditorPedido({
             </div>
             <div className="flex justify-between">
               <span className="text-[var(--text-secondary)]">
-                I.G.V. ({esExportacionFob ? "0%" : "18%"}):
+                I.G.V. ({fobsAplicable ? "0%" : "18%"}):
               </span>
               <strong>S/ {totales.igvPen.toFixed(2)}</strong>
             </div>
@@ -1979,7 +2211,7 @@ export function EditorPedido({
             </div>
             <div className="flex justify-between">
               <span className="text-[var(--text-secondary)]">
-                I.G.V. ({esExportacionFob ? "0%" : "18%"}):
+                I.G.V. ({fobsAplicable ? "0%" : "18%"}):
               </span>
               <strong>US$ {totales.igvUsd.toFixed(2)}</strong>
             </div>
@@ -2023,10 +2255,12 @@ export function EditorPedido({
           cantidadRequerida={lineaEditandoZonas.cantidad}
           zonasDisponibles={lineaEditandoZonas.stockZonasDisponibles}
           zonasActuales={lineaEditandoZonas.zonas}
-          onAplicar={(zonas) => {
+          onAplicar={(zonas, editadoManualmente) => {
             setLineas((prev) =>
               prev.map((x) =>
-                x.localId === lineaEditandoZonas.localId ? { ...x, zonas } : x
+                x.localId === lineaEditandoZonas.localId
+                  ? { ...x, zonas, zonasEditadasManualmente: editadoManualmente }
+                  : x
               )
             );
           }}
@@ -2042,7 +2276,19 @@ export function EditorPedido({
             numeroPedido={pedidoActual.numero_pedido}
             requiereExcepcionSugerida={Boolean(alertaCreditoCliente)}
             razonAlerta={alertaCreditoCliente}
-            onAprobado={() => {
+            aprobaciones={aprobacionesRegistradas}
+            aprobacionesRequeridas={aprobacionesRequeridas}
+            esUsuarioAprobacionDirecta={esUsuarioAprobacionDirecta}
+            onAprobado={(resAprob) => {
+              setMensajeExito(
+                resAprob.estado === "APROBADO"
+                  ? `Pedido #${pedidoActual.numero_pedido} aprobado${
+                      resAprob.confirmacionInmediata
+                        ? " con aprobacion directa inmediata"
+                        : ""
+                    }.`
+                  : `Aprobacion ${resAprob.aprobacionesActuales} de ${resAprob.aprobacionesRequeridas} registrada. Pendiente de aprobaciones adicionales.`
+              );
               queryClient.invalidateQueries({
                 queryKey: queryKeys.bandejaVentas(),
               });

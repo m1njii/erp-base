@@ -57,6 +57,19 @@ export interface EstadoCuentaPortalData {
     razon_social: string;
     direccion_agencia: string;
   }>;
+  pagos?: Array<{
+    id: string;
+    comprobante_id: string;
+    comprobante_numero: string;
+    fecha_pago: string;
+    metodo_pago: string;
+    moneda: string;
+    monto_original: number;
+    monto_usd_equivalente: number;
+    numero_operacion: string | null;
+    numero_letra: string | null;
+    estado_letra: string | null;
+  }>;
 }
 
 type FiltroComprobanteTab = "TODOS" | "PENDIENTES" | "VENCIDOS" | "CANCELADOS";
@@ -146,11 +159,14 @@ export function EstadoCuentaPortalClient({
       return res.datos;
     },
     initialData: inicial,
-    staleTime: 30_000,
+    staleTime: 0,
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
   });
 
   const cuenta = data ?? inicial;
   const { cliente, comprobantes, direcciones } = cuenta;
+  const pagos = cuenta.pagos ?? [];
 
   const usoCreditoPct =
     cliente.linea_credito_usd > 0
@@ -694,6 +710,56 @@ export function EstadoCuentaPortalClient({
           );
         }}
       />
+
+      {/* Pagos y abonos recientes */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Wallet
+              className="h-4 w-4 text-[var(--brand-steel)]"
+              aria-hidden="true"
+            />
+            <span>Pagos, Abonos y Letras Registradas ({pagos.length})</span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {pagos.length === 0 ? (
+            <p className="text-xs text-[var(--text-secondary)]">
+              Aun no se registran abonos o pagos aplicados en este periodo.
+            </p>
+          ) : (
+            <div className="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-control)] border border-[var(--border-subtle)]">
+              {pagos.slice(0, 15).map((p) => (
+                <div
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs"
+                >
+                  <div className="space-y-0.5">
+                    <p className="font-semibold text-[var(--text-primary)]">
+                      {p.comprobante_numero} · {p.metodo_pago.replace(/_/g, "/")}
+                      {p.numero_letra ? ` (Letra ${p.numero_letra} - ${p.estado_letra ?? "COBRADA"})` : ""}
+                    </p>
+                    <p className="font-tabular text-[var(--text-secondary)]">
+                      {formatearFechaCorta(p.fecha_pago)}
+                      {p.numero_operacion ? ` | Op: ${p.numero_operacion}` : ""}
+                    </p>
+                  </div>
+                  <div className="text-right font-tabular">
+                    <p className="font-bold text-[var(--status-success-fg)]">
+                      -US$ {p.monto_usd_equivalente.toFixed(2)}
+                    </p>
+                    {p.moneda === "PEN" ? (
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        (S/ {p.monto_original.toFixed(2)})
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Ficha fiscal y direcciones de entrega registradas */}
       <Card>

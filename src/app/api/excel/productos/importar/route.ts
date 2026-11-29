@@ -26,9 +26,9 @@ const FilaExcelProductoSchema = z.object({
   marca: z.string().trim().min(1, "Marca obligatoria").max(80),
   modelo: z.string().trim().max(100).nullable(),
   medida_busqueda: z.string().trim().max(60).nullable(),
-  aro: z.string().trim().max(20).nullable(),
-  ancho: z.string().trim().max(20).nullable(),
-  perfil: z.string().trim().max(20).nullable(),
+  atributo_primario: z.string().trim().max(40).nullable(),
+  atributo_secundario: z.string().trim().max(40).nullable(),
+  atributo_terciario: z.string().trim().max(40).nullable(),
   aplicacion: z.string().trim().max(50).nullable(),
   peso_kg: z.coerce.number().min(0).default(0),
   cubicaje: z.coerce.number().min(0).default(0),
@@ -278,9 +278,15 @@ export async function POST(request: NextRequest) {
         medida_busqueda:
           getStr(row, ["medida_busqueda", "medida", "especificacion_clave"]) ||
           null,
-        aro: getStr(row, ["aro", "rin"]) || null,
-        ancho: getStr(row, ["ancho"]) || null,
-        perfil: getStr(row, ["perfil", "serie"]) || null,
+        atributo_primario:
+          getStr(row, ["atributo_primario", "especificacion_1", "capacidad_diametro", "atributo_1"]) ||
+          null,
+        atributo_secundario:
+          getStr(row, ["atributo_secundario", "especificacion_2", "voltaje_potencia", "atributo_2"]) ||
+          null,
+        atributo_terciario:
+          getStr(row, ["atributo_terciario", "especificacion_3", "serie_linea", "atributo_3"]) ||
+          null,
         aplicacion: getStr(row, ["aplicacion", "uso"]) || null,
         peso_kg: getNum(row, ["peso_kg", "peso"]) ?? 0,
         cubicaje: getNum(row, ["cubicaje", "volumen"]) ?? 0,
@@ -400,9 +406,9 @@ export async function POST(request: NextRequest) {
           sesion.rol === "ALMACENERO"
             ? {
                 medida_busqueda: d.medida_busqueda,
-                aro: d.aro,
-                ancho: d.ancho,
-                perfil: d.perfil,
+                atributo_primario: d.atributo_primario,
+                atributo_secundario: d.atributo_secundario,
+                atributo_terciario: d.atributo_terciario,
                 aplicacion: d.aplicacion,
                 peso_kg: d.peso_kg,
                 cubicaje: d.cubicaje,
@@ -418,9 +424,9 @@ export async function POST(request: NextRequest) {
                 marca: d.marca.toUpperCase(),
                 modelo: d.modelo ? d.modelo.toUpperCase() : null,
                 medida_busqueda: d.medida_busqueda,
-                aro: d.aro,
-                ancho: d.ancho,
-                perfil: d.perfil,
+                atributo_primario: d.atributo_primario,
+                atributo_secundario: d.atributo_secundario,
+                atributo_terciario: d.atributo_terciario,
                 aplicacion: d.aplicacion,
                 peso_kg: d.peso_kg,
                 cubicaje: d.cubicaje,
@@ -451,9 +457,9 @@ export async function POST(request: NextRequest) {
             marca: d.marca.toUpperCase(),
             modelo: d.modelo ? d.modelo.toUpperCase() : null,
             medida_busqueda: d.medida_busqueda,
-            aro: d.aro,
-            ancho: d.ancho,
-            perfil: d.perfil,
+            atributo_primario: d.atributo_primario,
+            atributo_secundario: d.atributo_secundario,
+            atributo_terciario: d.atributo_terciario,
             aplicacion: d.aplicacion,
             peso_kg: d.peso_kg,
             cubicaje: d.cubicaje,

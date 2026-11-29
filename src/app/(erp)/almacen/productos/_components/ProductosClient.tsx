@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Download,
   Edit3,
   FileSpreadsheet,
   Plus,
@@ -99,9 +100,9 @@ interface FormProductoState {
   marca: string;
   modelo: string;
   medidaBusqueda: string;
-  aro: string;
-  ancho: string;
-  perfil: string;
+  atributoPrimario: string;
+  atributoSecundario: string;
+  atributoTerciario: string;
   aplicacion: string;
   unidadMedidaSunat: string;
   pesoKg: string;
@@ -114,22 +115,20 @@ interface FormProductoState {
   urlFoto: string;
   urlFichaTecnica: string;
   urlsVideoText: string;
-  // Especificaciones JSONB (Maquinaria / Herramientas / Accesorios)
-  construccion: string;
-  prLonas: string;
-  indiceCarga: string;
-  indiceVelocidad: string;
-  tipoTerreno: string;
+  // Especificaciones JSONB parametrizables segun categoria
+  specsExtraOriginales: Record<string, unknown>;
+  tipoSistema: string;
+  normativaGrado: string;
+  capacidadTrabajo: string;
+  velocidadRpm: string;
+  entornoUso: string;
   anioFabricacion: string;
-  profundidadCocadaMm: string;
-  presionMaxPsi: string;
-  tipoCamara: string;
-  huecos1: string;
-  pcd1: string;
-  huecos2: string;
-  pcd2: string;
-  offsetEt: string;
-  centerBoreCb: string;
+  dimensionTrabajo: string;
+  presionTensionMax: string;
+  proteccionIp: string;
+  anclajeMontaje: string;
+  toleranciaAjuste: string;
+  ejeMandril: string;
   color: string;
   material: string;
   acabado: string;
@@ -160,9 +159,9 @@ function buildEmptyForm(
     marca: "",
     modelo: "",
     medidaBusqueda: "",
-    aro: "",
-    ancho: "",
-    perfil: "",
+    atributoPrimario: "",
+    atributoSecundario: "",
+    atributoTerciario: "",
     aplicacion: "",
     unidadMedidaSunat: "NIU",
     pesoKg: "0",
@@ -175,21 +174,19 @@ function buildEmptyForm(
     urlFoto: "",
     urlFichaTecnica: "",
     urlsVideoText: "",
-    construccion: "",
-    prLonas: "",
-    indiceCarga: "",
-    indiceVelocidad: "",
-    tipoTerreno: "",
+    specsExtraOriginales: {},
+    tipoSistema: "",
+    normativaGrado: "",
+    capacidadTrabajo: "",
+    velocidadRpm: "",
+    entornoUso: "",
     anioFabricacion: "",
-    profundidadCocadaMm: "",
-    presionMaxPsi: "",
-    tipoCamara: "",
-    huecos1: "",
-    pcd1: "",
-    huecos2: "",
-    pcd2: "",
-    offsetEt: "",
-    centerBoreCb: "",
+    dimensionTrabajo: "",
+    presionTensionMax: "",
+    proteccionIp: "",
+    anclajeMontaje: "",
+    toleranciaAjuste: "",
+    ejeMandril: "",
     color: "",
     material: "",
     acabado: "",
@@ -229,9 +226,9 @@ function buildFormFromProduct(
     marca: prod.marca,
     modelo: prod.modelo ?? "",
     medidaBusqueda: prod.medida_busqueda ?? "",
-    aro: prod.aro ?? "",
-    ancho: prod.ancho ?? "",
-    perfil: prod.perfil ?? "",
+    atributoPrimario: prod.atributo_primario ?? "",
+    atributoSecundario: prod.atributo_secundario ?? "",
+    atributoTerciario: prod.atributo_terciario ?? "",
     aplicacion: prod.aplicacion ?? "",
     unidadMedidaSunat: prod.unidad_medida_sunat,
     pesoKg: String(prod.peso_kg ?? 0),
@@ -244,21 +241,19 @@ function buildFormFromProduct(
     urlFoto: prod.url_foto ?? "",
     urlFichaTecnica: prod.url_ficha_tecnica ?? "",
     urlsVideoText: (prod.urls_video ?? []).join("\n"),
-    construccion: strSpec(sp, "construccion"),
-    prLonas: strSpec(sp, "pr_lonas"),
-    indiceCarga: strSpec(sp, "indice_carga"),
-    indiceVelocidad: strSpec(sp, "indice_velocidad"),
-    tipoTerreno: strSpec(sp, "tipo_terreno"),
+    specsExtraOriginales: { ...sp },
+    tipoSistema: strSpec(sp, "tipo_sistema") || strSpec(sp, "motor"),
+    normativaGrado: strSpec(sp, "normativa_grado"),
+    capacidadTrabajo: strSpec(sp, "capacidad_trabajo") || strSpec(sp, "potencia"),
+    velocidadRpm: strSpec(sp, "velocidad_rpm") || strSpec(sp, "rpm"),
+    entornoUso: strSpec(sp, "entorno_uso"),
     anioFabricacion: strSpec(sp, "anio_fabricacion"),
-    profundidadCocadaMm: strSpec(sp, "profundidad_cocada_mm"),
-    presionMaxPsi: strSpec(sp, "presion_max_psi"),
-    tipoCamara: strSpec(sp, "tipo_camara"),
-    huecos1: strSpec(sp, "huecos_1"),
-    pcd1: strSpec(sp, "pcd_1"),
-    huecos2: strSpec(sp, "huecos_2"),
-    pcd2: strSpec(sp, "pcd_2"),
-    offsetEt: strSpec(sp, "offset_et"),
-    centerBoreCb: strSpec(sp, "center_bore_cb"),
+    dimensionTrabajo: strSpec(sp, "dimension_trabajo") || strSpec(sp, "diametro"),
+    presionTensionMax: strSpec(sp, "presion_tension_max") || strSpec(sp, "presion_max") || strSpec(sp, "voltaje"),
+    proteccionIp: strSpec(sp, "proteccion_ip"),
+    anclajeMontaje: strSpec(sp, "anclaje_montaje"),
+    toleranciaAjuste: strSpec(sp, "tolerancia_ajuste"),
+    ejeMandril: strSpec(sp, "eje_mandril") || strSpec(sp, "eje") || strSpec(sp, "mandril"),
     color: strSpec(sp, "color"),
     material: strSpec(sp, "material"),
     acabado: strSpec(sp, "acabado"),
@@ -289,9 +284,9 @@ export function ProductosClient({
   const [categoriaInput, setCategoriaInput] = useState(
     catalogoInicial.categorias[0]?.codigo ?? ""
   );
-  const [aroInput, setAroInput] = useState("");
-  const [anchoInput, setAnchoInput] = useState("");
-  const [perfilInput, setPerfilInput] = useState("");
+  const [atributoPrimarioInput, setAtributoPrimarioInput] = useState("");
+  const [atributoSecundarioInput, setAtributoSecundarioInput] = useState("");
+  const [atributoTerciarioInput, setAtributoTerciarioInput] = useState("");
   const [soloActivos, setSoloActivos] = useState(true);
   const [page, setPage] = useState(1);
 
@@ -299,9 +294,9 @@ export function ProductosClient({
     q?: string;
     codigo?: string;
     categoria?: string;
-    aro?: string;
-    ancho?: string;
-    perfil?: string;
+    atributoPrimario?: string;
+    atributoSecundario?: string;
+    atributoTerciario?: string;
     soloActivos: boolean;
     page: number;
   }>({
@@ -359,9 +354,9 @@ export function ProductosClient({
       !appliedFilters.q &&
       !appliedFilters.codigo &&
       !appliedFilters.categoria &&
-      !appliedFilters.aro &&
-      !appliedFilters.ancho &&
-      !appliedFilters.perfil &&
+      !appliedFilters.atributoPrimario &&
+      !appliedFilters.atributoSecundario &&
+      !appliedFilters.atributoTerciario &&
       appliedFilters.soloActivos &&
       !errorInicial
         ? catalogoInicial
@@ -396,9 +391,9 @@ export function ProductosClient({
       });
     } else {
       setAppliedFilters({
-        aro: aroInput.trim() || undefined,
-        ancho: anchoInput.trim() || undefined,
-        perfil: perfilInput.trim() || undefined,
+        atributoPrimario: atributoPrimarioInput.trim() || undefined,
+        atributoSecundario: atributoSecundarioInput.trim() || undefined,
+        atributoTerciario: atributoTerciarioInput.trim() || undefined,
         soloActivos,
         page: 1,
       });
@@ -408,9 +403,9 @@ export function ProductosClient({
   const limpiarBusqueda = () => {
     setQInput("");
     setCodigoInput("");
-    setAroInput("");
-    setAnchoInput("");
-    setPerfilInput("");
+    setAtributoPrimarioInput("");
+    setAtributoSecundarioInput("");
+    setAtributoTerciarioInput("");
     setSoloActivos(true);
     setPage(1);
     setAppliedFilters({ soloActivos: true, page: 1 });
@@ -437,7 +432,7 @@ export function ProductosClient({
     (c) => c.id === formProd.categoriaId
   );
   const esquemaActivo = (
-    categoriaSeleccionadaForm?.esquema_atributos ?? "LLANTA"
+    categoriaSeleccionadaForm?.esquema_atributos ?? "GENERAL"
   ).toUpperCase();
 
   const handleGuardarProducto = async (e: React.FormEvent) => {
@@ -446,26 +441,29 @@ export function ProductosClient({
     setGuardandoProd(true);
 
     try {
-      const specs: Record<string, unknown> = {};
+      const specs: Record<string, unknown> = {
+        ...formProd.specsExtraOriginales,
+      };
       const addSpec = (k: string, val: string) => {
         const clean = val.trim();
-        if (clean) specs[k] = clean;
+        if (clean) {
+          specs[k] = clean;
+        } else {
+          delete specs[k];
+        }
       };
-      addSpec("construccion", formProd.construccion);
-      addSpec("pr_lonas", formProd.prLonas);
-      addSpec("indice_carga", formProd.indiceCarga);
-      addSpec("indice_velocidad", formProd.indiceVelocidad);
-      addSpec("tipo_terreno", formProd.tipoTerreno);
+      addSpec("tipo_sistema", formProd.tipoSistema);
+      addSpec("normativa_grado", formProd.normativaGrado);
+      addSpec("capacidad_trabajo", formProd.capacidadTrabajo);
+      addSpec("velocidad_rpm", formProd.velocidadRpm);
+      addSpec("entorno_uso", formProd.entornoUso);
       addSpec("anio_fabricacion", formProd.anioFabricacion);
-      addSpec("profundidad_cocada_mm", formProd.profundidadCocadaMm);
-      addSpec("presion_max_psi", formProd.presionMaxPsi);
-      addSpec("tipo_camara", formProd.tipoCamara);
-      addSpec("huecos_1", formProd.huecos1);
-      addSpec("pcd_1", formProd.pcd1);
-      addSpec("huecos_2", formProd.huecos2);
-      addSpec("pcd_2", formProd.pcd2);
-      addSpec("offset_et", formProd.offsetEt);
-      addSpec("center_bore_cb", formProd.centerBoreCb);
+      addSpec("dimension_trabajo", formProd.dimensionTrabajo);
+      addSpec("presion_tension_max", formProd.presionTensionMax);
+      addSpec("proteccion_ip", formProd.proteccionIp);
+      addSpec("anclaje_montaje", formProd.anclajeMontaje);
+      addSpec("tolerancia_ajuste", formProd.toleranciaAjuste);
+      addSpec("eje_mandril", formProd.ejeMandril);
       addSpec("color", formProd.color);
       addSpec("material", formProd.material);
       addSpec("acabado", formProd.acabado);
@@ -511,9 +509,9 @@ export function ProductosClient({
         marca: formProd.marca.trim(),
         modelo: formProd.modelo.trim() || null,
         medidaBusqueda: formProd.medidaBusqueda.trim() || null,
-        aro: formProd.aro.trim() || null,
-        ancho: formProd.ancho.trim() || null,
-        perfil: formProd.perfil.trim() || null,
+        atributoPrimario: formProd.atributoPrimario.trim() || null,
+        atributoSecundario: formProd.atributoSecundario.trim() || null,
+        atributoTerciario: formProd.atributoTerciario.trim() || null,
         aplicacion: formProd.aplicacion.trim() || null,
         unidadMedidaSunat: formProd.unidadMedidaSunat.trim() || "NIU",
         pesoKg: Number(formProd.pesoKg || 0),
@@ -651,7 +649,11 @@ export function ProductosClient({
         <div className="text-xs space-y-0.5">
           <p className="font-tabular font-semibold text-[var(--text-primary)]">
             {row.original.medida_busqueda ??
-              ([row.original.ancho, row.original.perfil, row.original.aro]
+              ([
+                row.original.atributo_primario,
+                row.original.atributo_secundario,
+                row.original.atributo_terciario,
+              ]
                 .filter(Boolean)
                 .join("/") ||
                 "-")}
@@ -913,43 +915,43 @@ export function ProductosClient({
               <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1">
                   <label
-                    htmlFor="busq-aro"
+                    htmlFor="busq-attr-1"
                     className="text-xs font-semibold text-[var(--text-secondary)]"
                   >
                     Capacidad / Diametro
                   </label>
                   <Input
-                    id="busq-aro"
-                    value={aroInput}
-                    onChange={(e) => setAroInput(e.target.value)}
+                    id="busq-attr-1"
+                    value={atributoPrimarioInput}
+                    onChange={(e) => setAtributoPrimarioInput(e.target.value)}
                     placeholder='Ej: 1/2", 4-1/2", 18V'
                   />
                 </div>
                 <div className="space-y-1">
                   <label
-                    htmlFor="busq-ancho"
+                    htmlFor="busq-attr-2"
                     className="text-xs font-semibold text-[var(--text-secondary)]"
                   >
                     Voltaje / Potencia
                   </label>
                   <Input
-                    id="busq-ancho"
-                    value={anchoInput}
-                    onChange={(e) => setAnchoInput(e.target.value)}
+                    id="busq-attr-2"
+                    value={atributoSecundarioInput}
+                    onChange={(e) => setAtributoSecundarioInput(e.target.value)}
                     placeholder="Ej: 220V, 2200W, 850W"
                   />
                 </div>
                 <div className="space-y-1">
                   <label
-                    htmlFor="busq-perfil"
+                    htmlFor="busq-attr-3"
                     className="text-xs font-semibold text-[var(--text-secondary)]"
                   >
                     Serie / Linea
                   </label>
                   <Input
-                    id="busq-perfil"
-                    value={perfilInput}
-                    onChange={(e) => setPerfilInput(e.target.value)}
+                    id="busq-attr-3"
+                    value={atributoTerciarioInput}
+                    onChange={(e) => setAtributoTerciarioInput(e.target.value)}
                     placeholder="Ej: PRO, HEAVY-DUTY, IND"
                   />
                 </div>
@@ -1173,12 +1175,13 @@ export function ProductosClient({
             <strong>descripcion</strong>, <strong>marca</strong>,{" "}
             <strong>categoria</strong>, <strong>modelo</strong>,{" "}
             <strong>medida_busqueda</strong> (especificacion),{" "}
-            <strong>aro</strong> (capacidad/diametro),{" "}
-            <strong>ancho</strong> (voltaje/potencia),{" "}
-            <strong>perfil</strong> (serie/linea),{" "}
+            <strong>atributo_primario</strong> (capacidad/diametro),{" "}
+            <strong>atributo_secundario</strong> (voltaje/potencia),{" "}
+            <strong>atributo_terciario</strong> (serie/linea),{" "}
             <strong>peso_kg</strong>, <strong>cubicaje</strong>,{" "}
             <strong>precio_contado_usd</strong>,{" "}
-            <strong>precio_redes_usd</strong>, <strong>precio_xmayor_usd</strong>.
+            <strong>precio_ferreterias_usd</strong>,{" "}
+            <strong>precio_contratistas_usd</strong>.
           </div>
 
           {errorExcel ? (
@@ -1190,7 +1193,16 @@ export function ProductosClient({
             </div>
           ) : null}
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="/api/excel/productos/plantilla"
+              download="plantilla-productos-ferremax.xlsx"
+              className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>Descargar Plantilla .xlsx</span>
+            </a>
+
             <Button
               variant="primary"
               onClick={() => enviarExcel("PREVIEW")}
@@ -1489,36 +1501,45 @@ export function ProductosClient({
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                  Capacidad / Diametro
+                  Capacidad / Diametro (Atrib. 1)
                 </label>
                 <Input
-                  value={formProd.aro}
+                  value={formProd.atributoPrimario}
                   onChange={(e) =>
-                    setFormProd((p) => ({ ...p, aro: e.target.value }))
+                    setFormProd((p) => ({
+                      ...p,
+                      atributoPrimario: e.target.value,
+                    }))
                   }
                   placeholder='1/2"'
                 />
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                  Voltaje / Potencia
+                  Voltaje / Potencia (Atrib. 2)
                 </label>
                 <Input
-                  value={formProd.ancho}
+                  value={formProd.atributoSecundario}
                   onChange={(e) =>
-                    setFormProd((p) => ({ ...p, ancho: e.target.value }))
+                    setFormProd((p) => ({
+                      ...p,
+                      atributoSecundario: e.target.value,
+                    }))
                   }
                   placeholder="850W / 220V"
                 />
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                  Serie / Linea
+                  Serie / Linea (Atrib. 3)
                 </label>
                 <Input
-                  value={formProd.perfil}
+                  value={formProd.atributoTerciario}
                   onChange={(e) =>
-                    setFormProd((p) => ({ ...p, perfil: e.target.value }))
+                    setFormProd((p) => ({
+                      ...p,
+                      atributoTerciario: e.target.value,
+                    }))
                   }
                   placeholder="PRO-LINE"
                 />
@@ -1641,256 +1662,227 @@ export function ProductosClient({
               3. Especificaciones Tecnicas JSONB ({esquemaActivo})
             </legend>
 
-            {esquemaActivo !== "ARO" ? (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Tipo / Motor
-                  </label>
-                  <Input
-                    value={formProd.construccion}
-                    onChange={(e) =>
-                      setFormProd((p) => ({ ...p, construccion: e.target.value }))
-                    }
-                    placeholder="BRUSHLESS / INDUCCION"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Grado / Normativa
-                  </label>
-                  <Input
-                    value={formProd.prLonas}
-                    onChange={(e) =>
-                      setFormProd((p) => ({ ...p, prLonas: e.target.value }))
-                    }
-                    placeholder="CE / ISO 9001"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Torque / Capacidad Max
-                  </label>
-                  <Input
-                    value={formProd.indiceCarga}
-                    onChange={(e) =>
-                      setFormProd((p) => ({ ...p, indiceCarga: e.target.value }))
-                    }
-                    placeholder="65 Nm"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    RPM / Velocidad
-                  </label>
-                  <Input
-                    value={formProd.indiceVelocidad}
-                    onChange={(e) =>
-                      setFormProd((p) => ({
-                        ...p,
-                        indiceVelocidad: e.target.value,
-                      }))
-                    }
-                    placeholder="0-2800 RPM"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Entorno de Uso
-                  </label>
-                  <Input
-                    value={formProd.tipoTerreno}
-                    onChange={(e) =>
-                      setFormProd((p) => ({ ...p, tipoTerreno: e.target.value }))
-                    }
-                    placeholder="TALLER / OBRA / MINERIA"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Anio Fabricacion
-                  </label>
-                  <Input
-                    value={formProd.anioFabricacion}
-                    onChange={(e) =>
-                      setFormProd((p) => ({
-                        ...p,
-                        anioFabricacion: e.target.value,
-                      }))
-                    }
-                    placeholder="2026"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Carrera / Profundidad (mm)
-                  </label>
-                  <Input
-                    value={formProd.profundidadCocadaMm}
-                    onChange={(e) =>
-                      setFormProd((p) => ({
-                        ...p,
-                        profundidadCocadaMm: e.target.value,
-                      }))
-                    }
-                    placeholder="26"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Presion / Tension Max
-                  </label>
-                  <Input
-                    value={formProd.presionMaxPsi}
-                    onChange={(e) =>
-                      setFormProd((p) => ({
-                        ...p,
-                        presionMaxPsi: e.target.value,
-                      }))
-                    }
-                    placeholder="120 PSI / 220V"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Proteccion / Aislamiento
-                  </label>
-                  <Input
-                    value={formProd.tipoCamara}
-                    onChange={(e) =>
-                      setFormProd((p) => ({ ...p, tipoCamara: e.target.value }))
-                    }
-                    placeholder="IP54 / CLASE II"
-                  />
-                </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Tipo / Sistema / Motor
+                </label>
+                <Input
+                  value={formProd.tipoSistema}
+                  onChange={(e) =>
+                    setFormProd((p) => ({ ...p, tipoSistema: e.target.value }))
+                  }
+                  placeholder="BRUSHLESS / INDUCCION"
+                />
               </div>
-            ) : null}
-
-            {esquemaActivo !== "LLANTA" ? (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Anclajes / Pines 1
-                  </label>
-                  <Input
-                    value={formProd.huecos1}
-                    onChange={(e) =>
-                      setFormProd((p) => ({ ...p, huecos1: e.target.value }))
-                    }
-                    placeholder="4"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Encastre / Montaje 1
-                  </label>
-                  <Input
-                    value={formProd.pcd1}
-                    onChange={(e) =>
-                      setFormProd((p) => ({ ...p, pcd1: e.target.value }))
-                    }
-                    placeholder="SDS-PLUS"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Anclajes / Pines 2
-                  </label>
-                  <Input
-                    value={formProd.huecos2}
-                    onChange={(e) =>
-                      setFormProd((p) => ({ ...p, huecos2: e.target.value }))
-                    }
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Encastre / Montaje 2
-                  </label>
-                  <Input
-                    value={formProd.pcd2}
-                    onChange={(e) =>
-                      setFormProd((p) => ({ ...p, pcd2: e.target.value }))
-                    }
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Tolerancia / Ajuste
-                  </label>
-                  <Input
-                    value={formProd.offsetEt}
-                    onChange={(e) =>
-                      setFormProd((p) => ({ ...p, offsetEt: e.target.value }))
-                    }
-                    placeholder="+/- 0.5 mm"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Eje / Mandril
-                  </label>
-                  <Input
-                    value={formProd.centerBoreCb}
-                    onChange={(e) =>
-                      setFormProd((p) => ({
-                        ...p,
-                        centerBoreCb: e.target.value,
-                      }))
-                    }
-                    placeholder='13 mm (1/2")'
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Color
-                  </label>
-                  <Input
-                    value={formProd.color}
-                    onChange={(e) =>
-                      setFormProd((p) => ({ ...p, color: e.target.value }))
-                    }
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Material
-                  </label>
-                  <Input
-                    value={formProd.material}
-                    onChange={(e) =>
-                      setFormProd((p) => ({ ...p, material: e.target.value }))
-                    }
-                    placeholder="ACERO FORJADO / POLIAMIDA"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Acabado
-                  </label>
-                  <Input
-                    value={formProd.acabado}
-                    onChange={(e) =>
-                      setFormProd((p) => ({ ...p, acabado: e.target.value }))
-                    }
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                    Capacidad Carga (kg)
-                  </label>
-                  <Input
-                    value={formProd.capacidadCargaKg}
-                    onChange={(e) =>
-                      setFormProd((p) => ({
-                        ...p,
-                        capacidadCargaKg: e.target.value,
-                      }))
-                    }
-                  />
-                </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Grado / Normativa
+                </label>
+                <Input
+                  value={formProd.normativaGrado}
+                  onChange={(e) =>
+                    setFormProd((p) => ({ ...p, normativaGrado: e.target.value }))
+                  }
+                  placeholder="CE / ISO 9001"
+                />
               </div>
-            ) : null}
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Capacidad / Potencia
+                </label>
+                <Input
+                  value={formProd.capacidadTrabajo}
+                  onChange={(e) =>
+                    setFormProd((p) => ({
+                      ...p,
+                      capacidadTrabajo: e.target.value,
+                    }))
+                  }
+                  placeholder="65 Nm / 2400W"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  RPM / Velocidad
+                </label>
+                <Input
+                  value={formProd.velocidadRpm}
+                  onChange={(e) =>
+                    setFormProd((p) => ({
+                      ...p,
+                      velocidadRpm: e.target.value,
+                    }))
+                  }
+                  placeholder="0-2800 RPM"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Entorno de Uso
+                </label>
+                <Input
+                  value={formProd.entornoUso}
+                  onChange={(e) =>
+                    setFormProd((p) => ({ ...p, entornoUso: e.target.value }))
+                  }
+                  placeholder="TALLER / OBRA / MINERIA"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Anio Fabricacion
+                </label>
+                <Input
+                  value={formProd.anioFabricacion}
+                  onChange={(e) =>
+                    setFormProd((p) => ({
+                      ...p,
+                      anioFabricacion: e.target.value,
+                    }))
+                  }
+                  placeholder="2026"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Dimension de Trabajo
+                </label>
+                <Input
+                  value={formProd.dimensionTrabajo}
+                  onChange={(e) =>
+                    setFormProd((p) => ({
+                      ...p,
+                      dimensionTrabajo: e.target.value,
+                    }))
+                  }
+                  placeholder="230 mm / 26 mm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Presion / Tension Max
+                </label>
+                <Input
+                  value={formProd.presionTensionMax}
+                  onChange={(e) =>
+                    setFormProd((p) => ({
+                      ...p,
+                      presionTensionMax: e.target.value,
+                    }))
+                  }
+                  placeholder="120 PSI / 220V"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Proteccion / Aislamiento
+                </label>
+                <Input
+                  value={formProd.proteccionIp}
+                  onChange={(e) =>
+                    setFormProd((p) => ({
+                      ...p,
+                      proteccionIp: e.target.value,
+                    }))
+                  }
+                  placeholder="IP54 / CLASE II"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Anclaje / Montaje
+                </label>
+                <Input
+                  value={formProd.anclajeMontaje}
+                  onChange={(e) =>
+                    setFormProd((p) => ({
+                      ...p,
+                      anclajeMontaje: e.target.value,
+                    }))
+                  }
+                  placeholder="SDS-PLUS / M14"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Tolerancia / Ajuste
+                </label>
+                <Input
+                  value={formProd.toleranciaAjuste}
+                  onChange={(e) =>
+                    setFormProd((p) => ({
+                      ...p,
+                      toleranciaAjuste: e.target.value,
+                    }))
+                  }
+                  placeholder="+/- 0.5 mm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Eje / Mandril
+                </label>
+                <Input
+                  value={formProd.ejeMandril}
+                  onChange={(e) =>
+                    setFormProd((p) => ({
+                      ...p,
+                      ejeMandril: e.target.value,
+                    }))
+                  }
+                  placeholder='13 mm (1/2")'
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Color
+                </label>
+                <Input
+                  value={formProd.color}
+                  onChange={(e) =>
+                    setFormProd((p) => ({ ...p, color: e.target.value }))
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Material
+                </label>
+                <Input
+                  value={formProd.material}
+                  onChange={(e) =>
+                    setFormProd((p) => ({ ...p, material: e.target.value }))
+                  }
+                  placeholder="ACERO FORJADO / POLIAMIDA"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Acabado
+                </label>
+                <Input
+                  value={formProd.acabado}
+                  onChange={(e) =>
+                    setFormProd((p) => ({ ...p, acabado: e.target.value }))
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Capacidad Carga (kg)
+                </label>
+                <Input
+                  value={formProd.capacidadCargaKg}
+                  onChange={(e) =>
+                    setFormProd((p) => ({
+                      ...p,
+                      capacidadCargaKg: e.target.value,
+                    }))
+                  }
+                />
+              </div>
+            </div>
 
             <div className="space-y-1">
               <label className="text-xs font-semibold text-[var(--text-secondary)]">

@@ -464,7 +464,9 @@ export function NuevoPedidoPortalClient({
                             <span className="font-semibold text-[var(--brand-steel)]">
                               {item.marca}
                             </span>
-                            {item.aro ? <span>| {item.aro}</span> : null}
+                            {item.atributoPrimario ? (
+                              <span>| {item.atributoPrimario}</span>
+                            ) : null}
                           </div>
                           <p className="text-sm font-bold leading-snug text-[var(--text-primary)]">
                             {item.descripcion}

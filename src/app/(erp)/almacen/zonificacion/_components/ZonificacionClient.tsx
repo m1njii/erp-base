@@ -8,11 +8,17 @@ import {
   ArrowRightLeft,
   CheckCircle2,
   Grid2x2,
+  Pencil,
+  Plus,
+  Power,
+  PowerOff,
   RotateCcw,
   Search,
 } from "lucide-react";
 import {
+  cambiarEstadoZonaAlmacenAction,
   ejecutarMovimientoAlmacenAction,
+  guardarZonaAlmacenAction,
   listarStockPorZonasAction,
   type StockZonaDetalleDTO,
   type ZonaAlmacenDTO,
@@ -85,6 +91,21 @@ export function ZonificacionClient({
   const [enviandoTraslado, setEnviandoTraslado] = useState(false);
   const [errorTraslado, setErrorTraslado] = useState<string | null>(null);
   const [mensajeOk, setMensajeOk] = useState<string | null>(null);
+  const [errorAccionZona, setErrorAccionZona] = useState<string | null>(null);
+  const [mostrarInactivas, setMostrarInactivas] = useState(false);
+  const [cambiandoEstadoZonaId, setCambiandoEstadoZonaId] = useState<string | null>(null);
+
+  // Modal CRUD de Zona
+  const [modalZonaAbierto, setModalZonaAbierto] = useState(false);
+  const [zonaEditandoId, setZonaEditandoId] = useState<string | null>(null);
+  const [zonaCodigo, setZonaCodigo] = useState("");
+  const [zonaNombre, setZonaNombre] = useState("");
+  const [zonaPasillo, setZonaPasillo] = useState("");
+  const [zonaNivel, setZonaNivel] = useState("");
+  const [zonaCapacidad, setZonaCapacidad] = useState("");
+  const [zonaEsDefecto, setZonaEsDefecto] = useState(false);
+  const [guardandoZona, setGuardandoZona] = useState(false);
+  const [errorZona, setErrorZona] = useState<string | null>(null);
 
   const esInicial =
     almacenId === (contextoInicial.almacenActivo?.id ?? "") &&
@@ -110,6 +131,12 @@ export function ZonificacionClient({
   });
 
   const zonas = data?.zonas ?? [];
+  const zonasActivas = useMemo(() => zonas.filter((z) => z.activo), [zonas]);
+  const zonasInactivasCount = zonas.length - zonasActivas.length;
+  const zonasVisibles = useMemo(
+    () => (mostrarInactivas ? zonas : zonasActivas),
+    [mostrarInactivas, zonas, zonasActivas]
+  );
   const items = data?.items ?? [];
   const invariante = data?.resumenInvariante;
 
@@ -123,20 +150,126 @@ export function ZonificacionClient({
     [items]
   );
 
+  const abrirModalNuevaZona = () => {
+    setErrorZona(null);
+    setErrorAccionZona(null);
+    setZonaEditandoId(null);
+    setZonaCodigo("");
+    setZonaNombre("");
+    setZonaPasillo("");
+    setZonaNivel("");
+    setZonaCapacidad("");
+    setZonaEsDefecto(false);
+    setModalZonaAbierto(true);
+  };
+
+  const abrirModalEditarZona = (z: ZonaAlmacenDTO) => {
+    setErrorZona(null);
+    setErrorAccionZona(null);
+    setZonaEditandoId(z.id);
+    setZonaCodigo(z.codigo_zona);
+    setZonaNombre(z.nombre ?? "");
+    setZonaPasillo(z.pasillo ?? "");
+    setZonaNivel(z.nivel ?? "");
+    setZonaCapacidad(
+      z.capacidad_max_unidades !== null ? String(z.capacidad_max_unidades) : ""
+    );
+    setZonaEsDefecto(z.es_zona_defecto);
+    setModalZonaAbierto(true);
+  };
+
+  const guardarZonaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorZona(null);
+
+    if (!almacenId) {
+      setErrorZona("Seleccione primero un almacen activo.");
+      return;
+    }
+
+    const capTrim = zonaCapacidad.trim();
+    let capNum: number | null = null;
+    if (capTrim.length > 0) {
+      capNum = Number.parseInt(capTrim, 10);
+      if (!Number.isFinite(capNum) || capNum < 0) {
+        setErrorZona("La capacidad maxima debe ser un entero >= 0.");
+        return;
+      }
+    }
+
+    setGuardandoZona(true);
+    try {
+      const res = await guardarZonaAlmacenAction({
+        zonaId: zonaEditandoId,
+        almacenId,
+        codigoZona: zonaCodigo.trim().toUpperCase(),
+        nombre: zonaNombre.trim() || null,
+        pasillo: zonaPasillo.trim() || null,
+        nivel: zonaNivel.trim() || null,
+        capacidadMaxUnidades: capNum,
+        esZonaDefecto: zonaEsDefecto,
+      });
+
+      if (!res.ok) {
+        setErrorZona(res.error.mensajeUsuario);
+        return;
+      }
+
+      setMensajeOk(
+        zonaEditandoId
+          ? `Zona ${res.datos.codigo_zona} actualizada correctamente.`
+          : `Zona ${res.datos.codigo_zona} creada correctamente.`
+      );
+      setModalZonaAbierto(false);
+      await queryClient.invalidateQueries({ queryKey: ["stock-zonas"] });
+    } finally {
+      setGuardandoZona(false);
+    }
+  };
+
+  const alternarEstadoZona = async (z: ZonaAlmacenDTO, activar: boolean) => {
+    setErrorAccionZona(null);
+    setCambiandoEstadoZonaId(z.id);
+    try {
+      const res = await cambiarEstadoZonaAlmacenAction({
+        zonaId: z.id,
+        activo: activar,
+        motivo: activar
+          ? `Reactivacion de zona ${z.codigo_zona}`
+          : `Desactivacion de zona ${z.codigo_zona}`,
+      });
+      if (!res.ok) {
+        setErrorAccionZona(res.error.mensajeUsuario);
+        return;
+      }
+      setMensajeOk(
+        activar
+          ? `Zona ${z.codigo_zona} reactivada.`
+          : `Zona ${z.codigo_zona} desactivada.`
+      );
+      if (!activar && zonaFiltro === z.id) {
+        setZonaFiltro("");
+      }
+      await queryClient.invalidateQueries({ queryKey: ["stock-zonas"] });
+    } finally {
+      setCambiandoEstadoZonaId(null);
+    }
+  };
+
   const abrirModalTraslado = (preset?: StockZonaDetalleDTO) => {
     setErrorTraslado(null);
     if (preset) {
       setProductoSelId(preset.producto_id);
       setZonaOrigenSelId(preset.zona_id);
-      const otraZona = zonas.find((z) => z.id !== preset.zona_id);
+      const otraZona = zonasActivas.find((z) => z.id !== preset.zona_id);
       setZonaDestinoSelId(otraZona?.id ?? "");
       setCantidadTraslado(String(Math.min(1, preset.cantidad_disponible)));
     } else {
       const primero = itemsConDisponible[0];
       setProductoSelId(primero?.producto_id ?? "");
-      setZonaOrigenSelId(primero?.zona_id ?? zonas[0]?.id ?? "");
-      const otraZona = zonas.find(
-        (z) => z.id !== (primero?.zona_id ?? zonas[0]?.id)
+      setZonaOrigenSelId(primero?.zona_id ?? zonasActivas[0]?.id ?? "");
+      const otraZona = zonasActivas.find(
+        (z) => z.id !== (primero?.zona_id ?? zonasActivas[0]?.id)
       );
       setZonaDestinoSelId(otraZona?.id ?? "");
       setCantidadTraslado("1");
@@ -217,8 +350,8 @@ export function ZonificacionClient({
       );
       setModalAbierto(false);
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.stockZonas() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.stockGlobal() }),
+        queryClient.invalidateQueries({ queryKey: ["stock-zonas"] }),
+        queryClient.invalidateQueries({ queryKey: ["stock-global"] }),
       ]);
     } finally {
       setEnviandoTraslado(false);
@@ -345,16 +478,46 @@ export function ZonificacionClient({
         </div>
 
         {puedeMoverZonas && !accesoRestringido ? (
-          <Button
-            variant="brand"
-            disabled={zonas.length < 2 || itemsConDisponible.length === 0}
-            onClick={() => abrirModalTraslado()}
-          >
-            <ArrowRightLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Traslado Interno entre Zonas</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!almacenId}
+              onClick={abrirModalNuevaZona}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Nueva Zona</span>
+            </Button>
+            <Button
+              variant="brand"
+              disabled={zonasActivas.length < 2 || itemsConDisponible.length === 0}
+              onClick={() => abrirModalTraslado()}
+            >
+              <ArrowRightLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Traslado Interno entre Zonas</span>
+            </Button>
+          </div>
         ) : null}
       </div>
+
+      {errorAccionZona ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-sm font-medium text-[var(--status-danger-fg)]"
+        >
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{errorAccionZona}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setErrorAccionZona(null)}
+            className="text-xs font-bold underline cursor-pointer"
+          >
+            Ocultar
+          </button>
+        </div>
+      ) : null}
 
       {mensajeOk ? (
         <div
@@ -547,15 +710,33 @@ export function ZonificacionClient({
           <Tabs value={tabActivo} onValueChange={setTabActivo}>
             <TabsList ariaLabel="Vistas de zonificacion">
               <TabsTrigger value="racks">
-                Stock por Zonas / Racks ({zonas.length})
+                Stock por Zonas / Racks ({zonasActivas.length})
               </TabsTrigger>
               <TabsTrigger value="detalle">
                 Detalle por SKU ({itemsVisibles.length})
               </TabsTrigger>
             </TabsList>
 
-            <TabsContent value="racks">
-              {zonas.length === 0 && !isLoading ? (
+            <TabsContent value="racks" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Mostrando {zonasVisibles.length} zona(s) en la sede seleccionada
+                  {zonasInactivasCount > 0 ? ` (${zonasInactivasCount} inactiva(s))` : ""}.
+                </p>
+                {zonasInactivasCount > 0 ? (
+                  <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={mostrarInactivas}
+                      onChange={(e) => setMostrarInactivas(e.target.checked)}
+                      className="h-4 w-4 accent-[var(--brand-steel)]"
+                    />
+                    <span>Mostrar zonas inactivas ({zonasInactivasCount})</span>
+                  </label>
+                ) : null}
+              </div>
+
+              {zonasVisibles.length === 0 && !isLoading ? (
                 <Card>
                   <CardContent className="py-10 text-center text-sm text-[var(--text-secondary)]">
                     No existen zonas configuradas para este almacen.
@@ -563,7 +744,7 @@ export function ZonificacionClient({
                 </Card>
               ) : (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {zonas.map((z) => {
+                  {zonasVisibles.map((z) => {
                     const pct =
                       z.capacidad_max_unidades && z.capacidad_max_unidades > 0
                         ? Math.min(
@@ -579,6 +760,7 @@ export function ZonificacionClient({
                         key={z.id}
                         className={cn(
                           "transition-colors",
+                          !z.activo ? "opacity-75" : "",
                           zonaFiltro === z.id
                             ? "border-[var(--brand-crimson)]"
                             : ""
@@ -595,13 +777,23 @@ export function ZonificacionClient({
                                 {z.codigo_zona}
                               </CardTitle>
                             </div>
-                            {z.es_zona_defecto ? (
-                              <Badge variant="steel">Defecto</Badge>
-                            ) : (
-                              <Badge variant="neutral">Rack</Badge>
-                            )}
+                            <div className="flex items-center gap-1.5">
+                              {!z.activo ? (
+                                <Badge variant="danger">Inactiva</Badge>
+                              ) : null}
+                              {z.es_zona_defecto ? (
+                                <Badge variant="steel">Defecto</Badge>
+                              ) : (
+                                <Badge variant="neutral">Rack</Badge>
+                              )}
+                            </div>
                           </div>
                           <CardDescription>
+                            {z.nombre ? (
+                              <span className="block font-medium text-[var(--text-primary)]">
+                                {z.nombre}
+                              </span>
+                            ) : null}
                             {z.pasillo ? `Pasillo ${z.pasillo}` : "Sin pasillo"}
                             {z.nivel ? ` | Nivel ${z.nivel}` : ""}
                           </CardDescription>
@@ -631,18 +823,60 @@ export function ZonificacionClient({
                               />
                             </div>
                           ) : null}
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="w-full"
-                            onClick={() => {
-                              setZonaFiltro(z.id);
-                              setTabActivo("detalle");
-                            }}
-                          >
-                            Ver SKUs en {z.codigo_zona}
-                          </Button>
+                          <div className="space-y-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="w-full"
+                              onClick={() => {
+                                setZonaFiltro(z.id);
+                                setTabActivo("detalle");
+                              }}
+                            >
+                              Ver SKUs en {z.codigo_zona}
+                            </Button>
+
+                            {puedeMoverZonas ? (
+                              <div className="grid grid-cols-2 gap-2">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => abrirModalEditarZona(z)}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Editar</span>
+                                </Button>
+                                {z.activo ? (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    loading={cambiandoEstadoZonaId === z.id}
+                                    onClick={() => alternarEstadoZona(z, false)}
+                                  >
+                                    <PowerOff
+                                      className="h-3.5 w-3.5 text-[var(--status-danger-fg)]"
+                                      aria-hidden="true"
+                                    />
+                                    <span>Desactivar</span>
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    type="button"
+                                    variant="primary"
+                                    size="sm"
+                                    loading={cambiandoEstadoZonaId === z.id}
+                                    onClick={() => alternarEstadoZona(z, true)}
+                                  >
+                                    <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Reactivar</span>
+                                  </Button>
+                                )}
+                              </div>
+                            ) : null}
+                          </div>
                         </CardContent>
                       </Card>
                     );
@@ -803,7 +1037,7 @@ export function ZonificacionClient({
                   }}
                   required
                 >
-                  {zonas.map((z) => (
+                  {zonasActivas.map((z) => (
                     <option key={z.id} value={z.id}>
                       {z.codigo_zona} ({z.unidadesActuales} und.)
                     </option>
@@ -851,7 +1085,7 @@ export function ZonificacionClient({
                     required
                   >
                     <option value="">Seleccione rack destino...</option>
-                    {zonas
+                    {zonasActivas
                       .filter((z) => z.id !== zonaOrigenSelId)
                       .map((z) => (
                         <option key={z.id} value={z.id}>
@@ -898,6 +1132,148 @@ export function ZonificacionClient({
                   required
                 />
               </div>
+            </form>
+          </Dialog>
+
+          <Dialog
+            open={modalZonaAbierto}
+            onClose={() => setModalZonaAbierto(false)}
+            title={zonaEditandoId ? "Editar Zona de Almacen" : "Nueva Zona de Almacen"}
+            description="Define codigo, nombre descriptivo, pasillo, nivel, capacidad y si opera como zona por defecto de la sede."
+            footer={
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setModalZonaAbierto(false)}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="submit"
+                  form="form-crud-zona"
+                  variant="brand"
+                  loading={guardandoZona}
+                >
+                  {zonaEditandoId ? "Guardar Cambios" : "Crear Zona"}
+                </Button>
+              </>
+            }
+          >
+            <form
+              id="form-crud-zona"
+              onSubmit={guardarZonaSubmit}
+              className="space-y-3.5"
+            >
+              {errorZona ? (
+                <div
+                  role="alert"
+                  className="rounded-[var(--radius-control)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs font-medium text-[var(--status-danger-fg)]"
+                >
+                  {errorZona}
+                </div>
+              ) : null}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="zona-codigo-input"
+                    className="text-xs font-semibold text-[var(--text-secondary)]"
+                  >
+                    Codigo de Zona *
+                  </label>
+                  <Input
+                    id="zona-codigo-input"
+                    value={zonaCodigo}
+                    onChange={(e) => setZonaCodigo(e.target.value.toUpperCase())}
+                    placeholder="Ej: B14"
+                    maxLength={20}
+                    required
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="zona-nombre-input"
+                    className="text-xs font-semibold text-[var(--text-secondary)]"
+                  >
+                    Nombre Descriptivo
+                  </label>
+                  <Input
+                    id="zona-nombre-input"
+                    value={zonaNombre}
+                    onChange={(e) => setZonaNombre(e.target.value)}
+                    placeholder="Ej: Rack Herramientas Pesadas"
+                    maxLength={100}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="zona-pasillo-input"
+                    className="text-xs font-semibold text-[var(--text-secondary)]"
+                  >
+                    Pasillo
+                  </label>
+                  <Input
+                    id="zona-pasillo-input"
+                    value={zonaPasillo}
+                    onChange={(e) => setZonaPasillo(e.target.value)}
+                    placeholder="Ej: P2"
+                    maxLength={20}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="zona-nivel-input"
+                    className="text-xs font-semibold text-[var(--text-secondary)]"
+                  >
+                    Nivel
+                  </label>
+                  <Input
+                    id="zona-nivel-input"
+                    value={zonaNivel}
+                    onChange={(e) => setZonaNivel(e.target.value)}
+                    placeholder="Ej: N1-N3"
+                    maxLength={20}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="zona-capacidad-input"
+                    className="text-xs font-semibold text-[var(--text-secondary)]"
+                  >
+                    Capacidad Max. (und.)
+                  </label>
+                  <Input
+                    id="zona-capacidad-input"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={zonaCapacidad}
+                    onChange={(e) => setZonaCapacidad(e.target.value)}
+                    placeholder="Sin limite"
+                    className="font-tabular"
+                  />
+                </div>
+              </div>
+
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-3 py-2 text-xs font-medium text-[var(--text-primary)]">
+                <input
+                  id="zona-defecto-check"
+                  type="checkbox"
+                  checked={zonaEsDefecto}
+                  onChange={(e) => setZonaEsDefecto(e.target.checked)}
+                  className="h-4 w-4 accent-[var(--brand-steel)]"
+                />
+                <span>
+                  Marcar como zona por defecto de la sede (reemplaza la zona por defecto anterior al guardar)
+                </span>
+              </label>
             </form>
           </Dialog>
         </>

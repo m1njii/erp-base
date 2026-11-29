@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
   Edit3,
   FilePlus2,
   FileText,
@@ -180,10 +181,23 @@ export function BandejaVentasClient({
     staleTime: 60_000,
   });
 
+  const habilitarBorradores =
+    contexto.configuracionOperativa.habilitar_borradores_ventas;
+
+  const opcionesEstadoVisibles = useMemo(
+    () =>
+      habilitarBorradores
+        ? OPCIONES_ESTADO
+        : OPCIONES_ESTADO.filter((opt) => opt.value !== "BORRADOR"),
+    [habilitarBorradores]
+  );
+
   const [almacenId, setAlmacenId] = useState<string>(
     bandejaInicial.almacenFiltroId ?? contexto.almacenActivo?.id ?? ""
   );
   const [estado, setEstado] = useState<string>("TODOS");
+  const estadoEfectivo =
+    !habilitarBorradores && estado === "BORRADOR" ? "TODOS" : estado;
   const [tipo, setTipo] = useState<"" | "PROFORMA" | "SEPARACION" | "PEDIDO">(
     ""
   );
@@ -208,7 +222,7 @@ export function BandejaVentasClient({
 
   const esConsultaInicial =
     almacenId === (bandejaInicial.almacenFiltroId ?? "") &&
-    estado === "TODOS" &&
+    estadoEfectivo === "TODOS" &&
     tipo === "" &&
     busquedaDebounced === "" &&
     fechaDesde === "" &&
@@ -219,7 +233,7 @@ export function BandejaVentasClient({
   const filtrosQuery = useMemo(
     () => ({
       almacenId: almacenId || null,
-      estado,
+      estado: estadoEfectivo,
       tipo: tipo || undefined,
       q: busquedaDebounced || undefined,
       fechaDesde: fechaDesde || undefined,
@@ -229,7 +243,7 @@ export function BandejaVentasClient({
     }),
     [
       almacenId,
-      estado,
+      estadoEfectivo,
       tipo,
       busquedaDebounced,
       fechaDesde,
@@ -331,11 +345,20 @@ export function BandejaVentasClient({
                 href={`/api/documentos/${tipoPdf}/${pedido.id}/pdf?formato=a4`}
                 target="_blank"
                 rel="noopener noreferrer"
-                title="Imprimir documento A4"
+                title="Vista previa A4"
                 className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
-                aria-label={`Imprimir PDF del pedido ${pedido.numero_pedido}`}
+                aria-label={`Vista previa del pedido ${pedido.numero_pedido}`}
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
+              </a>
+              <a
+                href={`/api/documentos/${tipoPdf}/${pedido.id}/pdf?formato=a4&download=1`}
+                download={`pedido-${pedido.numero_pedido}.pdf`}
+                title="Descargar PDF"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] text-[var(--brand-primary)] hover:bg-[var(--bg-muted)]"
+                aria-label={`Descargar PDF del pedido ${pedido.numero_pedido}`}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
               </a>
             </div>
           );
@@ -612,12 +635,12 @@ export function BandejaVentasClient({
         <CardContent className="space-y-4 p-4">
           {/* Chips de estado */}
           <div className="flex flex-wrap items-center gap-1.5">
-            {OPCIONES_ESTADO.map((opt) => {
+            {opcionesEstadoVisibles.map((opt) => {
               const count =
                 opt.value in resumen
                   ? resumen[opt.value as keyof ResumenEstadoVentas]
                   : null;
-              const activo = estado === opt.value;
+              const activo = estadoEfectivo === opt.value;
               return (
                 <button
                   key={opt.value}
@@ -861,12 +884,11 @@ export function BandejaVentasClient({
                   <span>Zonas</span>
                 </Button>
                 <a
-                  href={`/api/documentos/${tipoPdf}/${pedido.id}/pdf?formato=a4`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center justify-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-2 text-xs font-semibold text-[var(--text-primary)]"
+                  href={`/api/documentos/${tipoPdf}/${pedido.id}/pdf?formato=a4&download=1`}
+                  download={`pedido-${pedido.numero_pedido}.pdf`}
+                  className="inline-flex min-h-11 items-center justify-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-2 text-xs font-semibold text-[var(--brand-primary)]"
                 >
-                  <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>PDF</span>
                 </a>
                 <Link
@@ -934,13 +956,25 @@ export function BandejaVentasClient({
                   detalleZonasQuery.data.pedido.tipo === "PROFORMA"
                     ? "proforma"
                     : "pedido"
+                }/${detalleZonasQuery.data.pedido.id}/pdf?formato=a4&download=1`}
+                download={`pedido-${detalleZonasQuery.data.pedido.numero_pedido}.pdf`}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--brand-primary)] hover:bg-[var(--bg-muted)]"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>Descargar PDF</span>
+              </a>
+              <a
+                href={`/api/documentos/${
+                  detalleZonasQuery.data.pedido.tipo === "PROFORMA"
+                    ? "proforma"
+                    : "pedido"
                 }/${detalleZonasQuery.data.pedido.id}/pdf?formato=a4`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
               >
                 <Printer className="h-4 w-4" aria-hidden="true" />
-                <span>PDF A4</span>
+                <span>Imprimir A4</span>
               </a>
               <Link
                 href={`/ventas/pedidos/${detalleZonasQuery.data.pedido.id}`}

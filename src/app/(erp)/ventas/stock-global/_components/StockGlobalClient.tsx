@@ -928,10 +928,10 @@ export function StockGlobalClient({
                         {v.fecha_arribo_estimada}
                       </strong>
                     </p>
-                    {v.certificado_produce_nro ? (
+                    {v.certificado_homologacion_nro ? (
                       <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-[var(--status-success-fg)]">
                         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Homologacion: {v.certificado_produce_nro}</span>
+                        <span>Homologacion: {v.certificado_homologacion_nro}</span>
                       </p>
                     ) : null}
                   </div>

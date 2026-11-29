@@ -131,23 +131,28 @@ function obtenerEmbedYoutube(url: string): string | null {
 }
 
 const ETIQUETAS_ESPECIFICACION: Record<string, string> = {
-  construccion: "Tipo / Motor",
-  pr_lonas: "Grado / Normativa",
-  indice_carga: "Torque / Capacidad Max",
-  indice_velocidad: "RPM / Velocidad",
-  tipo_terreno: "Entorno de Uso",
-  anio_fabricacion: "Anio de Fabricacion",
-  profundidad_cocada_mm: "Carrera / Profundidad (mm)",
-  presion_max_psi: "Presion / Tension Max",
-  tipo_camara: "Proteccion / Aislamiento",
-  diametro_mm: "Diametro (mm)",
-  ancho_seccion_mm: "Ancho / Potencia",
-  huecos_1: "Anclajes / Pines 1",
-  pcd_1: "Encastre / Montaje 1",
-  huecos_2: "Anclajes / Pines 2",
-  pcd_2: "Encastre / Montaje 2",
-  offset_et: "Tolerancia / Ajuste",
-  center_bore_cb: "Eje / Mandril",
+  atributo_primario: "Especificacion Primaria",
+  atributo_secundario: "Especificacion Secundaria",
+  atributo_terciario: "Especificacion Terciaria",
+  voltaje: "Voltaje / Tension",
+  potencia: "Potencia",
+  amperaje: "Amperaje",
+  rpm: "Velocidad (RPM)",
+  motor: "Tipo de Motor",
+  eje: "Eje / Montaje",
+  mandril: "Mandril / Capacidad",
+  diametro: "Diametro",
+  diametro_disco: "Diametro de Corte",
+  caudal: "Caudal",
+  caudal_max: "Caudal Maximo",
+  presion_max: "Presion Maxima",
+  capacidad_tanque: "Capacidad",
+  altura_max: "Altura Maxima",
+  combustible: "Alimentacion / Combustible",
+  ciclo_trabajo: "Ciclo de Trabajo",
+  procesos: "Procesos",
+  autonomia_h: "Autonomia (h)",
+  aplicacion: "Aplicacion",
   color: "Color",
   material: "Material",
   acabado: "Acabado",
@@ -176,7 +181,7 @@ export function CatalogoPortalClient({
   const [busquedaInput, setBusquedaInput] = useState("");
   const [busquedaAplicada, setBusquedaAplicada] = useState("");
   const [categoria, setCategoria] = useState("");
-  const [aro, setAro] = useState("");
+  const [atributoPrimario, setAtributoPrimario] = useState("");
   const [marca, setMarca] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 24;
@@ -220,16 +225,20 @@ export function CatalogoPortalClient({
     () => ({
       q: busquedaAplicada || undefined,
       categoria: categoria || undefined,
-      aro: aro.trim() || undefined,
+      atributoPrimario: atributoPrimario.trim() || undefined,
       marca: marca.trim() || undefined,
       page,
       pageSize,
     }),
-    [busquedaAplicada, categoria, aro, marca, page]
+    [busquedaAplicada, categoria, atributoPrimario, marca, page]
   );
 
   const esEstadoInicial =
-    !busquedaAplicada && !categoria && !aro.trim() && !marca.trim() && page === 1;
+    !busquedaAplicada &&
+    !categoria &&
+    !atributoPrimario.trim() &&
+    !marca.trim() &&
+    page === 1;
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: queryKeys.portalCatalogo(filtrosQuery),
@@ -279,7 +288,7 @@ export function CatalogoPortalClient({
         marca: prod.marca,
         modelo: prod.modelo,
         medida: prod.medida_busqueda,
-        aro: prod.aro,
+        atributoPrimario: prod.atributo_primario,
         pesoKg: prod.peso_kg,
         puUsdConIgv: prod.precio_usd_con_igv,
         puPenConIgv: prod.precio_pen_con_igv,
@@ -299,13 +308,13 @@ export function CatalogoPortalClient({
     setBusquedaInput("");
     setBusquedaAplicada("");
     setCategoria("");
-    setAro("");
+    setAtributoPrimario("");
     setMarca("");
     setPage(1);
   };
 
   const hayFiltrosActivos = Boolean(
-    busquedaAplicada || categoria || aro.trim() || marca.trim()
+    busquedaAplicada || categoria || atributoPrimario.trim() || marca.trim()
   );
 
   const columnasTabla = useMemo<ColumnDef<ProductoPortalDTO, unknown>[]>(
@@ -338,7 +347,7 @@ export function CatalogoPortalClient({
               </button>
               <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
                 <span>{p.marca}</span>
-                {p.aro ? <span>{p.aro}</span> : null}
+                {p.atributo_primario ? <span>{p.atributo_primario}</span> : null}
                 {p.aplicacion ? <span>{p.aplicacion}</span> : null}
               </div>
             </div>
@@ -666,17 +675,17 @@ export function CatalogoPortalClient({
             <div className="grid grid-cols-1 gap-3 border-t border-[var(--border-subtle)] pt-3 sm:grid-cols-3">
               <div className="space-y-1">
                 <label
-                  htmlFor="filtro-aro-portal"
+                  htmlFor="filtro-atributo-portal"
                   className="block text-xs font-semibold text-[var(--text-secondary)]"
                 >
-                  Capacidad / Diametro
+                  Capacidad / Diametro / Medida
                 </label>
                 <Input
-                  id="filtro-aro-portal"
+                  id="filtro-atributo-portal"
                   placeholder='Ej. 18V, 1/2", 220V...'
-                  value={aro}
+                  value={atributoPrimario}
                   onChange={(e) => {
-                    setAro(e.target.value);
+                    setAtributoPrimario(e.target.value);
                     setPage(1);
                   }}
                 />
@@ -924,9 +933,9 @@ export function CatalogoPortalClient({
                         {prod.descripcion}
                       </h2>
                       <div className="flex flex-wrap gap-1.5 pt-0.5 text-[11px] text-[var(--text-secondary)]">
-                        {prod.aro ? (
+                        {prod.atributo_primario ? (
                           <span className="rounded bg-[var(--bg-muted)] px-1.5 py-0.5 font-medium">
-                            {prod.aro}
+                            {prod.atributo_primario}
                           </span>
                         ) : null}
                         {prod.aplicacion ? (
@@ -1307,7 +1316,11 @@ export function CatalogoPortalClient({
                 <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 text-xs">
                   <p className="text-[var(--text-secondary)]">Especificacion / Linea</p>
                   <p className="font-semibold text-[var(--text-primary)]">
-                    {[productoModal.ancho, productoModal.perfil, productoModal.aro]
+                    {[
+                      productoModal.atributo_primario,
+                      productoModal.atributo_secundario,
+                      productoModal.atributo_terciario,
+                    ]
                       .filter(Boolean)
                       .join(" / ") || "-"}
                   </p>

@@ -96,3 +96,52 @@ export const RegistrarBitacoraSchema = z.object({
 });
 
 export type RegistrarBitacoraInput = z.infer<typeof RegistrarBitacoraSchema>;
+
+export const RegistrarPagoCobranzaSchema = z
+  .object({
+    comprobanteId: UuidSchema,
+    metodoPago: z.enum([
+      "EFECTIVO",
+      "TRANSFERENCIA",
+      "YAPE_PLIN",
+      "TARJETA",
+      "LETRA",
+    ]),
+    moneda: z.enum(["USD", "PEN"]).default("USD"),
+    monto: z.coerce.number().positive("El monto debe ser mayor a 0").max(10000000),
+    numeroOperacion: z.string().trim().max(60).nullable().optional(),
+    numeroLetra: z.string().trim().max(40).nullable().optional(),
+    fechaVencimientoLetra: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
+    estadoLetra: z
+      .enum(["EMITIDA", "POR_VENCER", "COBRADA", "PROTESTADA"])
+      .nullable()
+      .optional(),
+    observacion: z.string().trim().max(250).nullable().optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.metodoPago === "LETRA" && !val.numeroLetra?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["numeroLetra"],
+        message: "Indique el numero de letra para pagos con Letra.",
+      });
+    }
+  });
+
+export type RegistrarPagoCobranzaInput = z.infer<
+  typeof RegistrarPagoCobranzaSchema
+>;
+
+export const ActualizarEstadoLetraSchema = z.object({
+  pagoId: UuidSchema,
+  estadoLetra: z.enum(["EMITIDA", "POR_VENCER", "COBRADA", "PROTESTADA"]),
+  observacion: z.string().trim().max(250).nullable().optional(),
+});
+
+export type ActualizarEstadoLetraInput = z.infer<
+  typeof ActualizarEstadoLetraSchema
+>;

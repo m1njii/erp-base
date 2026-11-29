@@ -16,11 +16,21 @@ import {
 } from "@/server/security/redact";
 import { UuidSchema } from "@/lib/validaciones/comunes";
 import {
+  CACHE_TAGS,
+  invalidarTagsCache,
+} from "@/server/cache/vercel-cache";
+import {
+  CambiarEstadoZonaAlmacenSchema,
   EstadoDespachoGuiaSchema,
   FiltroKardexSchema,
+  GuardarImportacionSchema,
+  GuardarZonaAlmacenSchema,
   MovimientoAlmacenZonasSchema,
+  type CambiarEstadoZonaAlmacenInput,
   type EstadoDespachoGuia,
   type FiltroKardexInput,
+  type GuardarImportacionInput,
+  type GuardarZonaAlmacenInput,
   type MovimientoAlmacenZonasInput,
 } from "@/lib/validaciones/almacen";
 import {
@@ -38,10 +48,12 @@ export interface ZonaAlmacenDTO {
   id: string;
   almacen_id: string;
   codigo_zona: string;
+  nombre: string | null;
   pasillo: string | null;
   nivel: string | null;
   capacidad_max_unidades: number | null;
   es_zona_defecto: boolean;
+  activo: boolean;
   unidadesActuales: number;
 }
 
@@ -97,10 +109,10 @@ export async function listarStockPorZonasAction(
     supabase
       .from("zonas_almacen")
       .select(
-        "id, almacen_id, codigo_zona, pasillo, nivel, capacidad_max_unidades, es_zona_defecto"
+        "id, almacen_id, codigo_zona, nombre, pasillo, nivel, capacidad_max_unidades, es_zona_defecto, activo"
       )
       .eq("almacen_id", almResuelto)
-      .eq("activo", true)
+      .order("activo", { ascending: false })
       .order("es_zona_defecto", { ascending: false })
       .order("codigo_zona", { ascending: true }),
     supabase
@@ -207,6 +219,7 @@ export async function listarStockPorZonasAction(
     id: z.id as string,
     almacen_id: z.almacen_id as string,
     codigo_zona: z.codigo_zona as string,
+    nombre: (z.nombre as string | null) ?? null,
     pasillo: (z.pasillo as string | null) ?? null,
     nivel: (z.nivel as string | null) ?? null,
     capacidad_max_unidades:
@@ -214,6 +227,7 @@ export async function listarStockPorZonasAction(
         ? Number(z.capacidad_max_unidades)
         : null,
     es_zona_defecto: Boolean(z.es_zona_defecto),
+    activo: Boolean(z.activo ?? true),
     unidadesActuales: unidadesPorZona.get(z.id as string) ?? 0,
   }));
 
@@ -234,6 +248,107 @@ export async function listarStockPorZonasAction(
   });
 
   return exito(payload);
+}
+
+export async function guardarZonaAlmacenAction(
+  input: GuardarZonaAlmacenInput
+): Promise<Resultado<ZonaAlmacenDTO>> {
+  const validacion = GuardarZonaAlmacenSchema.safeParse(input);
+  if (!validacion.success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario:
+        validacion.error.issues[0]?.message ??
+        "Datos de zona de almacen invalidos.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN", "ALMACENERO"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const sesion = sesionRes.datos;
+  const v = validacion.data;
+  if (
+    sesion.rol === "ALMACENERO" &&
+    !sesion.perfil.almacenes_autorizados.includes(v.almacenId)
+  ) {
+    return fallo({
+      codigo: "NO_AUTORIZADO",
+      mensajeUsuario: "No tiene autorizacion para gestionar zonas en esta sede.",
+      reintentable: false,
+    });
+  }
+
+  const supabase = await crearClienteSupabaseServer();
+  const { data, error } = await supabase.rpc("rpc_guardar_zona_almacen", {
+    p_zona_id: v.zonaId ?? null,
+    p_almacen_id: v.almacenId,
+    p_codigo_zona: v.codigoZona,
+    p_nombre: v.nombre ?? null,
+    p_pasillo: v.pasillo ?? null,
+    p_nivel: v.nivel ?? null,
+    p_capacidad_max_unidades:
+      v.capacidadMaxUnidades === undefined ? null : v.capacidadMaxUnidades,
+    p_es_zona_defecto: v.esZonaDefecto,
+  });
+
+  if (error) return fallo(mapearErrorPostgres(error));
+
+  await invalidarTagsCache([CACHE_TAGS.MAESTROS_PEDIDO]);
+
+  const row = (data ?? {}) as Record<string, unknown>;
+  return exito({
+    id: String(row.id),
+    almacen_id: String(row.almacen_id),
+    codigo_zona: String(row.codigo_zona),
+    nombre: (row.nombre as string | null) ?? null,
+    pasillo: (row.pasillo as string | null) ?? null,
+    nivel: (row.nivel as string | null) ?? null,
+    capacidad_max_unidades:
+      row.capacidad_max_unidades !== null && row.capacidad_max_unidades !== undefined
+        ? Number(row.capacidad_max_unidades)
+        : null,
+    es_zona_defecto: Boolean(row.es_zona_defecto),
+    activo: Boolean(row.activo ?? true),
+    unidadesActuales: 0,
+  });
+}
+
+export async function cambiarEstadoZonaAlmacenAction(
+  input: CambiarEstadoZonaAlmacenInput
+): Promise<Resultado<{ id: string; activo: boolean }>> {
+  const validacion = CambiarEstadoZonaAlmacenSchema.safeParse(input);
+  if (!validacion.success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario:
+        validacion.error.issues[0]?.message ?? "Solicitud de estado invalida.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN", "ALMACENERO"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const supabase = await crearClienteSupabaseServer();
+  const { data, error } = await supabase.rpc("rpc_cambiar_estado_zona_almacen", {
+    p_zona_id: validacion.data.zonaId,
+    p_activo: validacion.data.activo,
+    p_motivo:
+      validacion.data.motivo ??
+      (validacion.data.activo ? "Reactivacion de zona" : "Desactivacion de zona"),
+  });
+
+  if (error) return fallo(mapearErrorPostgres(error));
+
+  await invalidarTagsCache([CACHE_TAGS.MAESTROS_PEDIDO]);
+
+  const row = (data ?? {}) as Record<string, unknown>;
+  return exito({
+    id: String(row.id ?? validacion.data.zonaId),
+    activo: Boolean(row.activo ?? validacion.data.activo),
+  });
 }
 
 export async function ejecutarMovimientoAlmacenAction(
@@ -859,13 +974,13 @@ export async function listarImportacionesViajandoAction(): Promise<
       ? obtenerClienteSupabaseAdmin()
           .from("importaciones_transito")
           .select(
-            "id, empresa_id, codigo_carpeta, proveedor_exterior, numero_invoice_ci, almacen_destino_id, fecha_embarque, fecha_arribo_estimada, estado, certificado_produce_nro, certificado_e4_nro, url_pdf_produce, items_viajando, costos_importacion_privado"
+            "id, empresa_id, codigo_carpeta, proveedor_exterior, numero_invoice_ci, almacen_destino_id, fecha_embarque, fecha_arribo_estimada, estado, certificado_homologacion_nro, certificado_tecnico_nro, url_pdf_homologacion, marca, pais_origen, codigo_importacion, numero_contenedor, codigo_folder_sunat, color_contenedor, items_viajando, costos_importacion_privado"
           )
           .order("fecha_arribo_estimada", { ascending: true })
       : supabase
           .from("v_importaciones_comercial")
           .select(
-            "id, empresa_id, codigo_carpeta, almacen_destino_id, fecha_embarque, fecha_arribo_estimada, estado, certificado_produce_nro, certificado_e4_nro, url_pdf_produce, items_viajando"
+            "id, empresa_id, codigo_carpeta, almacen_destino_id, fecha_embarque, fecha_arribo_estimada, estado, certificado_homologacion_nro, certificado_tecnico_nro, url_pdf_homologacion, marca, pais_origen, codigo_importacion, numero_contenedor, codigo_folder_sunat, color_contenedor, items_viajando"
           )
           .order("fecha_arribo_estimada", { ascending: true });
 
@@ -891,6 +1006,50 @@ export async function listarImportacionesViajandoAction(): Promise<
   return exito(asegurarSinClavesSensibles(sesion.rol, resultado));
 }
 
+export async function guardarImportacionAction(
+  input: GuardarImportacionInput
+): Promise<Resultado<Record<string, unknown>>> {
+  const validacion = GuardarImportacionSchema.safeParse(input);
+  if (!validacion.success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario:
+        validacion.error.issues[0]?.message ??
+        "Datos de importacion invalidos.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN", "ALMACENERO"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const d = validacion.data;
+  const supabase = await crearClienteSupabaseServer();
+  const { data, error } = await supabase.rpc("rpc_guardar_importacion", {
+    p_importacion_id: d.importacionId ?? null,
+    p_empresa_id: d.empresaId,
+    p_codigo_carpeta: d.codigoCarpeta,
+    p_almacen_destino_id: d.almacenDestinoId,
+    p_estado: d.estado,
+    p_fecha_embarque: d.fechaEmbarque ?? null,
+    p_fecha_arribo_estimada: d.fechaArriboEstimada,
+    p_marca: d.marca,
+    p_pais_origen: d.paisOrigen ?? null,
+    p_codigo_importacion: d.codigoImportacion,
+    p_numero_contenedor: d.numeroContenedor,
+    p_codigo_folder_sunat: d.codigoFolderSunat,
+    p_color_contenedor: d.colorContenedor,
+    p_proveedor_exterior: d.proveedorExterior ?? null,
+    p_numero_invoice_ci: d.numeroInvoiceCi ?? null,
+    p_certificado_homologacion_nro: d.certificadoHomologacionNro ?? null,
+    p_certificado_tecnico_nro: d.certificadoTecnicoNro ?? null,
+  });
+
+  if (error) return fallo(mapearErrorPostgres(error));
+
+  return exito((data ?? {}) as Record<string, unknown>);
+}
+
 const FiltroReportesSchema = z.object({
   almacenId: UuidSchema.nullable().optional(),
   fechaDesde: z
@@ -914,6 +1073,7 @@ export async function listarReportesOperativosAction(
       pendientes: number;
       montoTotalUsd: number;
       montoTotalPen: number;
+      adelantoSeparacionesUsd?: number;
       utilidadNetaUsd?: number;
       margenPromedioPct?: number;
     };
@@ -927,6 +1087,7 @@ export async function listarReportesOperativosAction(
     };
     creditosResumen: {
       totalPorCobrarUsd: number;
+      saldoSeparacionesUsd?: number;
       clientesMorosos: number;
       clientesBloqueados: number;
     };
@@ -957,24 +1118,9 @@ export async function listarReportesOperativosAction(
   if (!sesionRes.ok) return sesionRes;
 
   const sesion = sesionRes.datos;
+  const esAlmacenero = sesion.rol === "ALMACENERO";
   const f = validacion.data;
   const supabase = await crearClienteSupabaseServer();
-
-  let qPedidos = supabase
-    .from("v_pedidos_operativos")
-    .select(
-      sesion.rol === "ADMIN"
-        ? "id, almacen_id, estado, total_usd, total_pen, subtotal_usd, utilidad_neta_usd"
-        : "id, almacen_id, estado, total_usd, total_pen, subtotal_usd"
-    );
-
-  if (f.almacenId) qPedidos = qPedidos.eq("almacen_id", f.almacenId);
-  if (f.fechaDesde) {
-    qPedidos = qPedidos.gte("fecha_emision", `${f.fechaDesde}T00:00:00-05:00`);
-  }
-  if (f.fechaHasta) {
-    qPedidos = qPedidos.lte("fecha_emision", `${f.fechaHasta}T23:59:59-05:00`);
-  }
 
   const stockPromise =
     sesion.rol === "ADMIN"
@@ -997,13 +1143,38 @@ export async function listarReportesOperativosAction(
           return q;
         })();
 
+  const pedidosPromise = esAlmacenero
+    ? Promise.resolve({ data: [], error: null })
+    : (() => {
+        let q = supabase
+          .from("v_pedidos_operativos")
+          .select(
+            sesion.rol === "ADMIN"
+              ? "id, almacen_id, estado, total_usd, total_pen, subtotal_usd, adelanto_usd, utilidad_neta_usd"
+              : "id, almacen_id, estado, total_usd, total_pen, subtotal_usd, adelanto_usd"
+          )
+          .neq("estado", "BORRADOR");
+        if (f.almacenId) q = q.eq("almacen_id", f.almacenId);
+        if (f.fechaDesde) {
+          q = q.gte("fecha_emision", `${f.fechaDesde}T00:00:00-05:00`);
+        }
+        if (f.fechaHasta) {
+          q = q.lte("fecha_emision", `${f.fechaHasta}T23:59:59-05:00`);
+        }
+        return q;
+      })();
+
+  const clientesPromise = esAlmacenero
+    ? Promise.resolve({ data: [], error: null })
+    : supabase
+        .from("clientes")
+        .select("deuda_actual_usd, es_moroso, bloqueado_venta")
+        .eq("activo", true);
+
   const [pedRes, stockRes, cliRes, almRes] = await Promise.all([
-    qPedidos,
+    pedidosPromise,
     stockPromise,
-    supabase
-      .from("clientes")
-      .select("deuda_actual_usd, es_moroso, bloqueado_venta")
-      .eq("activo", true),
+    clientesPromise,
     supabase.from("locales_almacenes").select("id, nombre").eq("activo", true),
   ]);
 
@@ -1020,6 +1191,8 @@ export async function listarReportesOperativosAction(
   let pendientes = 0;
   let montoTotalUsd = 0;
   let montoTotalPen = 0;
+  let adelantoSeparacionesUsd = 0;
+  let saldoSeparacionesUsd = 0;
   let subtotalTotalUsd = 0;
   let utilidadTotalUsd = 0;
 
@@ -1028,40 +1201,79 @@ export async function listarReportesOperativosAction(
     { pedidos: number; total_usd: number; total_pen: number }
   >();
 
-  for (const p of (pedRes.data ?? []) as unknown as Array<
-    Record<string, unknown>
-  >) {
-    totalPedidos += 1;
-    const est = p.estado as string;
-    if (est === "FACTURADO" || est === "ENTREGADO" || est === "EN_DESPACHO") {
-      facturados += 1;
-    } else if (est === "SEPARADO") {
-      separados += 1;
-    } else if (est === "PENDIENTE_APROBACION" || est === "BORRADOR") {
-      pendientes += 1;
-    }
+  if (!esAlmacenero) {
+    for (const p of (pedRes.data ?? []) as unknown as Array<
+      Record<string, unknown>
+    >) {
+      const est = p.estado as string;
+      if (est === "BORRADOR") continue;
 
-    if (est !== "ANULADO" && est !== "RECHAZADO") {
-      const usd = Number(p.total_usd ?? 0);
-      const pen = Number(p.total_pen ?? 0);
-      montoTotalUsd += usd;
-      montoTotalPen += pen;
-      subtotalTotalUsd += Number(p.subtotal_usd ?? 0);
-      if (sesion.rol === "ADMIN") {
-        utilidadTotalUsd += Number(p.utilidad_neta_usd ?? 0);
+      totalPedidos += 1;
+      const usdTotal = Number(p.total_usd ?? 0);
+      const penTotal = Number(p.total_pen ?? 0);
+      const subUsd = Number(p.subtotal_usd ?? 0);
+      const utilUsd = Number(p.utilidad_neta_usd ?? 0);
+
+      if (
+        est === "FACTURADO" ||
+        est === "ENTREGADO" ||
+        est === "EN_DESPACHO" ||
+        est === "DESPACHADO_PARCIAL"
+      ) {
+        facturados += 1;
+        montoTotalUsd += usdTotal;
+        montoTotalPen += penTotal;
+        subtotalTotalUsd += subUsd;
+        if (sesion.rol === "ADMIN") {
+          utilidadTotalUsd += utilUsd;
+        }
+        const almId = p.almacen_id as string;
+        const prev = porSedeMap.get(almId) ?? {
+          pedidos: 0,
+          total_usd: 0,
+          total_pen: 0,
+        };
+        porSedeMap.set(almId, {
+          pedidos: prev.pedidos + 1,
+          total_usd: Number((prev.total_usd + usdTotal).toFixed(2)),
+          total_pen: Number((prev.total_pen + penTotal).toFixed(2)),
+        });
+      } else if (est === "SEPARADO") {
+        separados += 1;
+        const adelanto = Math.min(
+          usdTotal,
+          Math.max(0, Number(p.adelanto_usd ?? 0))
+        );
+        const saldoRestante = Math.max(
+          0,
+          Number((usdTotal - adelanto).toFixed(2))
+        );
+        const factor = usdTotal > 0 ? adelanto / usdTotal : 0;
+        const adelantoPen = Number((penTotal * factor).toFixed(2));
+
+        adelantoSeparacionesUsd += adelanto;
+        saldoSeparacionesUsd += saldoRestante;
+        montoTotalUsd += adelanto;
+        montoTotalPen += adelantoPen;
+        subtotalTotalUsd += Number((subUsd * factor).toFixed(2));
+        if (sesion.rol === "ADMIN") {
+          utilidadTotalUsd += Number((utilUsd * factor).toFixed(2));
+        }
+
+        const almId = p.almacen_id as string;
+        const prev = porSedeMap.get(almId) ?? {
+          pedidos: 0,
+          total_usd: 0,
+          total_pen: 0,
+        };
+        porSedeMap.set(almId, {
+          pedidos: prev.pedidos + 1,
+          total_usd: Number((prev.total_usd + adelanto).toFixed(2)),
+          total_pen: Number((prev.total_pen + adelantoPen).toFixed(2)),
+        });
+      } else if (est === "PENDIENTE_APROBACION" || est === "APROBADO") {
+        pendientes += 1;
       }
-
-      const almId = p.almacen_id as string;
-      const prev = porSedeMap.get(almId) ?? {
-        pedidos: 0,
-        total_usd: 0,
-        total_pen: 0,
-      };
-      porSedeMap.set(almId, {
-        pedidos: prev.pedidos + 1,
-        total_usd: Number((prev.total_usd + usd).toFixed(2)),
-        total_pen: Number((prev.total_pen + pen).toFixed(2)),
-      });
     }
   }
 
@@ -1088,13 +1300,15 @@ export async function listarReportesOperativosAction(
     }
   }
 
-  let totalPorCobrarUsd = 0;
+  let totalPorCobrarUsd = saldoSeparacionesUsd;
   let clientesMorosos = 0;
   let clientesBloqueados = 0;
-  for (const c of cliRes.data ?? []) {
-    totalPorCobrarUsd += Number(c.deuda_actual_usd ?? 0);
-    if (c.es_moroso) clientesMorosos += 1;
-    if (c.bloqueado_venta) clientesBloqueados += 1;
+  if (!esAlmacenero) {
+    for (const c of cliRes.data ?? []) {
+      totalPorCobrarUsd += Number(c.deuda_actual_usd ?? 0);
+      if (c.es_moroso) clientesMorosos += 1;
+      if (c.bloqueado_venta) clientesBloqueados += 1;
+    }
   }
 
   const ventasResumen: {
@@ -1104,6 +1318,7 @@ export async function listarReportesOperativosAction(
     pendientes: number;
     montoTotalUsd: number;
     montoTotalPen: number;
+    adelantoSeparacionesUsd?: number;
     utilidadNetaUsd?: number;
     margenPromedioPct?: number;
   } = {
@@ -1113,6 +1328,7 @@ export async function listarReportesOperativosAction(
     pendientes,
     montoTotalUsd: Number(montoTotalUsd.toFixed(2)),
     montoTotalPen: Number(montoTotalPen.toFixed(2)),
+    adelantoSeparacionesUsd: Number(adelantoSeparacionesUsd.toFixed(2)),
   };
 
   const inventarioResumen: {
@@ -1152,6 +1368,7 @@ export async function listarReportesOperativosAction(
     inventarioResumen,
     creditosResumen: {
       totalPorCobrarUsd: Number(totalPorCobrarUsd.toFixed(2)),
+      saldoSeparacionesUsd: Number(saldoSeparacionesUsd.toFixed(2)),
       clientesMorosos,
       clientesBloqueados,
     },

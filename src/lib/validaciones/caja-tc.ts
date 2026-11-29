@@ -49,3 +49,22 @@ export const FiltroTcHistoricoSchema = z.object({
 });
 
 export type FiltroTcHistoricoInput = z.infer<typeof FiltroTcHistoricoSchema>;
+
+export const CerrarCajaSchema = z.object({
+  almacenId: UuidSchema,
+  fecha: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Formato de fecha invalido (YYYY-MM-DD)"),
+  efectivoFisicoPen: z.coerce
+    .number()
+    .min(0, "El efectivo fisico PEN no puede ser negativo")
+    .max(9999999.99),
+  efectivoFisicoUsd: z.coerce
+    .number()
+    .min(0, "El efectivo fisico USD no puede ser negativo")
+    .max(9999999.99)
+    .default(0),
+  observaciones: z.string().trim().max(500).optional(),
+});
+
+export type CerrarCajaInput = z.infer<typeof CerrarCajaSchema>;

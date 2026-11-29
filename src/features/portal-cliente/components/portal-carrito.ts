@@ -9,7 +9,7 @@ export interface ItemCarritoPortal {
   marca: string;
   modelo: string | null;
   medida: string | null;
-  aro: string | null;
+  atributoPrimario: string | null;
   pesoKg: number;
   puUsdConIgv: number;
   puPenConIgv: number;

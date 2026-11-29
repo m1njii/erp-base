@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
   FileCheck2,
   MapPin,
   Printer,
+  ShieldCheck,
   Truck,
   UserPlus,
 } from "lucide-react";
@@ -16,7 +18,10 @@ import {
   type ClienteMaestroDTO,
 } from "@/features/creditos-clientes/actions";
 import { facturarPedidoAction } from "@/features/facturacion-guias/actions";
-import { aprobarPedidoAction } from "@/features/ventas-pedidos/actions";
+import {
+  aprobarPedidoAction,
+  type PedidoAprobacionDTO,
+} from "@/features/ventas-pedidos/actions";
 import type { ComprobanteDTO, GuiaRemisionDTO } from "@/server/security/redact";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -493,9 +498,10 @@ export function ModalSelectorZonas({
   cantidadRequerida: number;
   zonasDisponibles: ZonaDisponibleItem[];
   zonasActuales: ZonaAsignadaLinea[];
-  onAplicar: (zonas: ZonaAsignadaLinea[]) => void;
+  onAplicar: (zonas: ZonaAsignadaLinea[], editadoManualmente: boolean) => void;
 }) {
   const [cantidades, setCantidades] = useState<Record<string, number>>({});
+  const [fueEditadoManual, setFueEditadoManual] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -504,6 +510,7 @@ export function ModalSelectorZonas({
       init[z.zonaId] = z.cantidadAsignada;
     }
     setCantidades(init);
+    setFueEditadoManual(false);
   }, [open, zonasActuales]);
 
   const totalAsignado = Object.values(cantidades).reduce(
@@ -528,6 +535,7 @@ export function ModalSelectorZonas({
       restante -= tomar;
     }
     setCantidades(next);
+    setFueEditadoManual(false);
   };
 
   const manejarConfirmar = () => {
@@ -542,7 +550,7 @@ export function ModalSelectorZonas({
         });
       }
     }
-    onAplicar(resultado);
+    onAplicar(resultado, fueEditadoManual);
     onClose();
   };
 
@@ -625,6 +633,7 @@ export function ModalSelectorZonas({
                       value={val}
                       onChange={(e) => {
                         const n = Number.parseInt(e.target.value || "0", 10);
+                        setFueEditadoManual(true);
                         setCantidades((prev) => ({
                           ...prev,
                           [z.zona_id]: Number.isFinite(n)
@@ -656,6 +665,9 @@ export function ModalAprobarPedido({
   numeroPedido,
   requiereExcepcionSugerida,
   razonAlerta,
+  aprobaciones = [],
+  aprobacionesRequeridas = 1,
+  esUsuarioAprobacionDirecta = false,
   onAprobado,
 }: {
   open: boolean;
@@ -664,7 +676,15 @@ export function ModalAprobarPedido({
   numeroPedido: number;
   requiereExcepcionSugerida: boolean;
   razonAlerta: string | null;
-  onAprobado: () => void;
+  aprobaciones?: PedidoAprobacionDTO[];
+  aprobacionesRequeridas?: number;
+  esUsuarioAprobacionDirecta?: boolean;
+  onAprobado: (resultado: {
+    estado: string;
+    aprobacionesActuales: number;
+    aprobacionesRequeridas: number;
+    confirmacionInmediata: boolean;
+  }) => void;
 }) {
   const [autorizarExcepcion, setAutorizarExcepcion] = useState(
     requiereExcepcionSugerida
@@ -694,7 +714,12 @@ export function ModalAprobarPedido({
         setError(res.error.mensajeUsuario);
         return;
       }
-      onAprobado();
+      onAprobado({
+        estado: res.datos.pedido.estado,
+        aprobacionesActuales: res.datos.aprobacionesActuales,
+        aprobacionesRequeridas: res.datos.aprobacionesRequeridas,
+        confirmacionInmediata: res.datos.confirmacionInmediata,
+      });
       onClose();
     } finally {
       setProcesando(false);
@@ -706,7 +731,11 @@ export function ModalAprobarPedido({
       open={open}
       onClose={onClose}
       title={`Aprobar Pedido #${numeroPedido}`}
-      description="Compromete el stock en almacen y zonas para habilitar la facturacion."
+      description={
+        aprobacionesRequeridas > 1
+          ? `Regla activa: requiere ${aprobacionesRequeridas} aprobaciones distintas (o aprobacion directa inmediata).`
+          : "Compromete el stock en almacen y zonas para habilitar la facturacion."
+      }
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={procesando}>
@@ -718,12 +747,53 @@ export function ModalAprobarPedido({
             onClick={manejarAprobar}
           >
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-            <span>{procesando ? "Aprobando..." : "Confirmar Aprobacion"}</span>
+            <span>
+              {procesando
+                ? "Registrando..."
+                : esUsuarioAprobacionDirecta
+                  ? "Confirmar Inmediatamente"
+                  : "Confirmar Aprobacion"}
+            </span>
           </Button>
         </>
       }
     >
       <div className="space-y-3">
+        {aprobacionesRequeridas > 1 || aprobaciones.length > 0 ? (
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3 text-xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-[var(--text-primary)]">
+                Progreso de aprobaciones: {aprobaciones.length} /{" "}
+                {aprobacionesRequeridas}
+              </span>
+              {esUsuarioAprobacionDirecta ? (
+                <Badge variant="success">
+                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                  <span>Aprobacion directa habilitada</span>
+                </Badge>
+              ) : null}
+            </div>
+            {aprobaciones.length > 0 ? (
+              <ul className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
+                {aprobaciones.map((ap) => (
+                  <li
+                    key={ap.id}
+                    className="flex flex-wrap items-center justify-between gap-1 text-[11px]"
+                  >
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      {ap.usuario_nombre} ({ap.rol_aprobador})
+                    </span>
+                    <span className="font-tabular text-[var(--text-secondary)]">
+                      {new Date(ap.creado_en).toLocaleString("es-PE", {
+                        timeZone: "America/Lima",
+                      })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
         {error ? (
           <div
             role="alert"
@@ -954,6 +1024,14 @@ export function ModalFacturarPedido({
 
           <div className="flex flex-wrap gap-2">
             <a
+              href={`/api/documentos/${emitido.comprobante.tipo.toLowerCase()}/${emitido.comprobante.id}/pdf?formato=a4&download=1`}
+              download={`${emitido.comprobante.numero_formateado}.pdf`}
+              className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>Descargar PDF</span>
+            </a>
+            <a
               href={`/api/documentos/${emitido.comprobante.tipo.toLowerCase()}/${emitido.comprobante.id}/pdf?formato=a4`}
               target="_blank"
               rel="noopener noreferrer"
@@ -975,14 +1053,13 @@ export function ModalFacturarPedido({
             {emitido.guia ? (
               <>
                 <a
-                  href={`/api/documentos/guia/${emitido.guia.id}/pdf?formato=a4`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href={`/api/documentos/guia/${emitido.guia.id}/pdf?formato=a4&download=1`}
+                  download={`guia-${emitido.guia.serie}-${emitido.guia.correlativo}.pdf`}
                   className="inline-flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] bg-[var(--brand-crimson)] px-4 text-xs font-semibold text-white"
                 >
-                  <Printer className="h-4 w-4" aria-hidden="true" />
+                  <Download className="h-4 w-4" aria-hidden="true" />
                   <span>
-                    Imprimir Guia {emitido.guia.serie}-{emitido.guia.correlativo} A4
+                    PDF Guia {emitido.guia.serie}-{emitido.guia.correlativo}
                   </span>
                 </a>
                 <a

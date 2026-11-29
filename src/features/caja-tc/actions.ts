@@ -13,10 +13,13 @@ import {
 } from "@/server/security/redact";
 import {
   AperturaCajaTcSchema,
+  CerrarCajaSchema,
   FiltroTcHistoricoSchema,
   type AperturaCajaTcInput,
+  type CerrarCajaInput,
   type FiltroTcHistoricoInput,
 } from "@/lib/validaciones/caja-tc";
+import { UuidSchema } from "@/lib/validaciones/comunes";
 import {
   exito,
   fallo,
@@ -93,6 +96,7 @@ const obtenerContextoOperativoMemo = cache(
       aperturaCajaHoy,
       cumpleanosHoy: compartidos.cumpleanosHoy,
       pedidosPortalPendientesCount,
+      configuracionOperativa: compartidos.configuracionOperativa,
     });
 
     return exito(dto);
@@ -255,4 +259,240 @@ export async function listarHistoricoTc(
     page,
     pageSize,
   });
+}
+
+export interface ResumenCierreCajaDTO {
+  almacenId: string;
+  fecha: string;
+  aperturaId: string | null;
+  cajaEstado: "SIN_APERTURA" | "ABIERTA" | "CERRADA";
+  cerradaEn: string | null;
+  aperturaPen: number;
+  aperturaUsd: number;
+  contadoEfectivoPen: number;
+  contadoEfectivoUsd: number;
+  transferenciaYapePlinPen: number;
+  transferenciaYapePlinUsd: number;
+  tarjetaPen: number;
+  tarjetaUsd: number;
+  creditoPen: number;
+  creditoUsd: number;
+  letrasCobradasPen: number;
+  letrasCobradasUsd: number;
+  esperadoEfectivoPen: number;
+  esperadoEfectivoUsd: number;
+  efectivoFisicoPenGuardado: number | null;
+  efectivoFisicoUsdGuardado: number | null;
+  diferenciaPenGuardada: number | null;
+  diferenciaUsdGuardada: number | null;
+  cantidadComprobantes: number;
+  cantidadPagos: number;
+  observaciones: string | null;
+}
+
+export async function obtenerResumenCierreCajaAction(
+  almacenId: string,
+  fecha?: string
+): Promise<Resultado<ResumenCierreCajaDTO>> {
+  const validAlm = UuidSchema.safeParse(almacenId);
+  if (!validAlm.success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario: "Almacen invalido para arqueo de caja.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN", "CAJA_CREDITOS"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const fechaObj =
+    fecha && /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha : obtenerFechaHoyLima();
+  const supabase = await crearClienteSupabaseServer();
+
+  const [aperturaRes, compsRes, pagosRes] = await Promise.all([
+    supabase
+      .from("aperturas_caja")
+      .select(
+        "id, estado, cerrada_en, monto_apertura_pen, monto_apertura_usd, efectivo_fisico_pen, efectivo_fisico_usd, esperado_efectivo_pen, esperado_efectivo_usd, diferencia_pen, diferencia_usd, observaciones"
+      )
+      .eq("almacen_id", validAlm.data)
+      .eq("fecha", fechaObj)
+      .order("abierta_en", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("comprobantes")
+      .select("moneda, condicion_venta, metodo_pago, total_pen, total_usd, fecha_emision, estado_tributario, tipo")
+      .eq("almacen_id", validAlm.data)
+      .in("tipo", ["FACTURA", "BOLETA"])
+      .not("estado_tributario", "in", "(ANULADO,RECHAZADO)"),
+    supabase
+      .from("pagos_cobranzas")
+      .select("metodo_pago, moneda, monto_original, fecha_pago")
+      .eq("almacen_id", validAlm.data),
+  ]);
+
+  if (aperturaRes.error) return fallo(mapearErrorPostgres(aperturaRes.error));
+  if (compsRes.error) return fallo(mapearErrorPostgres(compsRes.error));
+  if (pagosRes.error) return fallo(mapearErrorPostgres(pagosRes.error));
+
+  const fmtLima = (iso: string) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima" }).format(
+      new Date(iso)
+    );
+
+  const compsDia = (compsRes.data ?? []).filter(
+    (c) => fmtLima(String(c.fecha_emision)) === fechaObj
+  );
+  const pagosDia = (pagosRes.data ?? []).filter(
+    (p) => fmtLima(String(p.fecha_pago)) === fechaObj
+  );
+
+  let contadoEfectivoPen = 0;
+  let contadoEfectivoUsd = 0;
+  let transferenciaYapePlinPen = 0;
+  let transferenciaYapePlinUsd = 0;
+  let tarjetaPen = 0;
+  let tarjetaUsd = 0;
+  let creditoPen = 0;
+  let creditoUsd = 0;
+  let letrasCobradasPen = 0;
+  let letrasCobradasUsd = 0;
+
+  for (const c of compsDia) {
+    const mon = String(c.moneda);
+    const val = mon === "PEN" ? Number(c.total_pen ?? 0) : Number(c.total_usd ?? 0);
+    if (c.condicion_venta === "CREDITO") {
+      if (mon === "PEN") creditoPen += val;
+      else creditoUsd += val;
+    } else {
+      const mp = String(c.metodo_pago ?? "EFECTIVO").toUpperCase();
+      if (mp === "TARJETA") {
+        if (mon === "PEN") tarjetaPen += val;
+        else tarjetaUsd += val;
+      } else if (
+        mp === "TRANSFERENCIA" ||
+        mp === "YAPE_PLIN" ||
+        mp === "TRANSFERENCIA_YAPE_PLIN"
+      ) {
+        if (mon === "PEN") transferenciaYapePlinPen += val;
+        else transferenciaYapePlinUsd += val;
+      } else {
+        if (mon === "PEN") contadoEfectivoPen += val;
+        else contadoEfectivoUsd += val;
+      }
+    }
+  }
+
+  for (const p of pagosDia) {
+    const mon = String(p.moneda);
+    const val = Number(p.monto_original ?? 0);
+    const mp = String(p.metodo_pago).toUpperCase();
+    if (mp === "EFECTIVO") {
+      if (mon === "PEN") contadoEfectivoPen += val;
+      else contadoEfectivoUsd += val;
+    } else if (mp === "TRANSFERENCIA" || mp === "YAPE_PLIN") {
+      if (mon === "PEN") transferenciaYapePlinPen += val;
+      else transferenciaYapePlinUsd += val;
+    } else if (mp === "TARJETA") {
+      if (mon === "PEN") tarjetaPen += val;
+      else tarjetaUsd += val;
+    } else if (mp === "LETRA") {
+      if (mon === "PEN") letrasCobradasPen += val;
+      else letrasCobradasUsd += val;
+    }
+  }
+
+  const ap = aperturaRes.data;
+  const aperturaPen = Number(ap?.monto_apertura_pen ?? 0);
+  const aperturaUsd = Number(ap?.monto_apertura_usd ?? 0);
+  const esperadoEfectivoPen = Number(
+    (aperturaPen + contadoEfectivoPen).toFixed(2)
+  );
+  const esperadoEfectivoUsd = Number(
+    (aperturaUsd + contadoEfectivoUsd).toFixed(2)
+  );
+
+  return exito({
+    almacenId: validAlm.data,
+    fecha: fechaObj,
+    aperturaId: (ap?.id as string | undefined) ?? null,
+    cajaEstado:
+      ap?.estado === "CERRADA"
+        ? "CERRADA"
+        : ap?.estado === "ABIERTA"
+          ? "ABIERTA"
+          : "SIN_APERTURA",
+    cerradaEn: (ap?.cerrada_en as string | null) ?? null,
+    aperturaPen,
+    aperturaUsd,
+    contadoEfectivoPen: Number(contadoEfectivoPen.toFixed(2)),
+    contadoEfectivoUsd: Number(contadoEfectivoUsd.toFixed(2)),
+    transferenciaYapePlinPen: Number(transferenciaYapePlinPen.toFixed(2)),
+    transferenciaYapePlinUsd: Number(transferenciaYapePlinUsd.toFixed(2)),
+    tarjetaPen: Number(tarjetaPen.toFixed(2)),
+    tarjetaUsd: Number(tarjetaUsd.toFixed(2)),
+    creditoPen: Number(creditoPen.toFixed(2)),
+    creditoUsd: Number(creditoUsd.toFixed(2)),
+    letrasCobradasPen: Number(letrasCobradasPen.toFixed(2)),
+    letrasCobradasUsd: Number(letrasCobradasUsd.toFixed(2)),
+    esperadoEfectivoPen,
+    esperadoEfectivoUsd,
+    efectivoFisicoPenGuardado:
+      ap?.efectivo_fisico_pen !== null && ap?.efectivo_fisico_pen !== undefined
+        ? Number(ap.efectivo_fisico_pen)
+        : null,
+    efectivoFisicoUsdGuardado:
+      ap?.efectivo_fisico_usd !== null && ap?.efectivo_fisico_usd !== undefined
+        ? Number(ap.efectivo_fisico_usd)
+        : null,
+    diferenciaPenGuardada:
+      ap?.diferencia_pen !== null && ap?.diferencia_pen !== undefined
+        ? Number(ap.diferencia_pen)
+        : null,
+    diferenciaUsdGuardada:
+      ap?.diferencia_usd !== null && ap?.diferencia_usd !== undefined
+        ? Number(ap.diferencia_usd)
+        : null,
+    cantidadComprobantes: compsDia.length,
+    cantidadPagos: pagosDia.length,
+    observaciones: (ap?.observaciones as string | null) ?? null,
+  });
+}
+
+export async function cerrarCajaAction(
+  input: CerrarCajaInput
+): Promise<Resultado<Record<string, unknown>>> {
+  const validacion = CerrarCajaSchema.safeParse(input);
+  if (!validacion.success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario:
+        validacion.error.issues[0]?.message ?? "Datos de cierre de caja invalidos.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN", "CAJA_CREDITOS"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const d = validacion.data;
+  const supabase = await crearClienteSupabaseServer();
+  const { data, error } = await supabase.rpc("rpc_cerrar_caja", {
+    p_almacen_id: d.almacenId,
+    p_fecha: d.fecha,
+    p_efectivo_fisico_pen: d.efectivoFisicoPen,
+    p_efectivo_fisico_usd: d.efectivoFisicoUsd,
+    p_observaciones: d.observaciones ?? null,
+  });
+
+  if (error) return fallo(mapearErrorPostgres(error));
+
+  await Promise.all([
+    invalidarContextoOperativoPorAlmacen(d.almacenId),
+    invalidarContextoOperativoPorUsuario(sesionRes.datos.usuarioId),
+  ]);
+
+  return exito((data ?? {}) as Record<string, unknown>);
 }

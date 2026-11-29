@@ -4,6 +4,7 @@ import { crearClienteSupabaseServer } from "@/server/db/supabase-server";
 import { requerirSesion } from "@/server/security/sesion-actual";
 import { UuidSchema } from "@/lib/validaciones/comunes";
 import { fallo } from "@/lib/resultado";
+import { generarPdfDocumentoBinario } from "@/lib/pdf-documentos";
 
 const TipoDocRutaSchema = z.enum([
   "proforma",
@@ -65,6 +66,10 @@ export async function GET(
   const docId = validId.data;
   const esTicket =
     request.nextUrl.searchParams.get("formato")?.toLowerCase() === "ticket";
+  const quiereDescargaBinaria =
+    request.nextUrl.searchParams.get("download") === "1" ||
+    request.nextUrl.searchParams.get("pdf") === "1" ||
+    request.headers.get("accept")?.includes("application/pdf") === true;
 
   const supabase = await crearClienteSupabaseServer();
 
@@ -73,6 +78,7 @@ export async function GET(
   let fechaEmision = "";
   let moneda = "USD";
   let condicion = "CONTADO";
+  let esFob = false;
   let empresaId = "";
   let almacenId = "";
   let clienteId = "";
@@ -86,6 +92,7 @@ export async function GET(
   let pesoTotalKg = 0;
   let observacion = "";
   let extraHtml = "";
+  const extraLineasPdf: string[] = [];
   let lineas: Array<{
     codigo: string;
     descripcion: string;
@@ -99,7 +106,7 @@ export async function GET(
     const { data: ped, error } = await supabase
       .from("v_pedidos_operativos")
       .select(
-        "id, numero_pedido, empresa_id, almacen_id, cliente_id, tipo, estado, fecha_emision, condicion_venta, moneda_facturacion, tc_tienda_aplicado, peso_total_kg, subtotal_usd, igv_usd, total_usd, subtotal_pen, igv_pen, total_pen, punto_entrega_direccion, receptor_nombre, receptor_dni, observaciones_despacho_pago"
+        "id, numero_pedido, empresa_id, almacen_id, cliente_id, tipo, estado, fecha_emision, condicion_venta, moneda_facturacion, es_exportacion_fob, tc_tienda_aplicado, peso_total_kg, subtotal_usd, igv_usd, total_usd, subtotal_pen, igv_pen, total_pen, punto_entrega_direccion, receptor_nombre, receptor_dni, observaciones_despacho_pago"
       )
       .eq("id", docId)
       .maybeSingle();
@@ -139,6 +146,7 @@ export async function GET(
     fechaEmision = String(ped.fecha_emision ?? "");
     moneda = String(ped.moneda_facturacion ?? "USD");
     condicion = String(ped.condicion_venta ?? "CONTADO");
+    esFob = Boolean(ped.es_exportacion_fob);
     empresaId = ped.empresa_id as string;
     almacenId = ped.almacen_id as string;
     clienteId = ped.cliente_id as string;
@@ -154,6 +162,9 @@ export async function GET(
 
     if (ped.punto_entrega_direccion || ped.receptor_nombre) {
       extraHtml = `<p><strong>Entrega:</strong> ${escapeHtml(ped.punto_entrega_direccion ?? "-")} | <strong>Receptor:</strong> ${escapeHtml(ped.receptor_nombre ?? "-")} ${ped.receptor_dni ? `(${escapeHtml(ped.receptor_dni)})` : ""}</p>`;
+      extraLineasPdf.push(
+        `Entrega: ${ped.punto_entrega_direccion ?? "-"} | Receptor: ${ped.receptor_nombre ?? "-"} ${ped.receptor_dni ? `(${ped.receptor_dni})` : ""}`
+      );
     }
 
     const { data: itemsRaw } = await supabase
@@ -259,7 +270,11 @@ export async function GET(
     totalPen = Number(comp.total_pen ?? 0);
     tcTienda = Number(comp.tc_tienda ?? 3.52);
     observacion = String(comp.motivo_nota_o_anulacion ?? "");
+    esFob = igvUsd === 0 && subtotalUsd > 0;
     extraHtml = `<p><strong>Estado SUNAT:</strong> ${escapeHtml(comp.estado_tributario)} | <strong>Vencimiento:</strong> ${escapeHtml(comp.fecha_vencimiento)}${comp.hash_cpe ? ` | <strong>Hash CPE:</strong> ${escapeHtml(comp.hash_cpe)}` : ""}</p>`;
+    extraLineasPdf.push(
+      `Estado SUNAT: ${comp.estado_tributario} | Vencimiento: ${comp.fecha_vencimiento}${comp.hash_cpe ? ` | Hash CPE: ${comp.hash_cpe}` : ""}`
+    );
 
     const { data: compItems } = await supabase
       .from("comprobante_items")
@@ -335,12 +350,25 @@ export async function GET(
     almacenId = guia.almacen_origen_id as string;
     pesoTotalKg = Number(guia.peso_bruto_total_kg ?? 0);
 
+    const modalidadLabel =
+      guia.modalidad_transporte === "01"
+        ? "Transporte Publico (01)"
+        : "Transporte Privado (02)";
+
     extraHtml = `
+      <p><strong>Modalidad de Traslado:</strong> ${escapeHtml(modalidadLabel)}</p>
       <p><strong>Inicio Traslado:</strong> ${escapeHtml(guia.fecha_inicio_traslado)} | <strong>Bultos:</strong> ${escapeHtml(guia.numero_bultos)} | <strong>Peso Total:</strong> ${pesoTotalKg.toFixed(2)} kg</p>
       <p><strong>Partida (${escapeHtml(guia.punto_partida_ubigeo)}):</strong> ${escapeHtml(guia.punto_partida_direccion)}</p>
       <p><strong>Llegada (${escapeHtml(guia.punto_llegada_ubigeo)}):</strong> ${escapeHtml(guia.punto_llegada_direccion)}</p>
       <p><strong>Receptor:</strong> ${escapeHtml(guia.receptor_nombre ?? "-")} ${guia.receptor_dni ? `(DNI: ${escapeHtml(guia.receptor_dni)})` : ""}</p>
     `;
+    extraLineasPdf.push(
+      `Modalidad: ${modalidadLabel}`,
+      `Inicio Traslado: ${guia.fecha_inicio_traslado} | Bultos: ${guia.numero_bultos} | Peso: ${pesoTotalKg.toFixed(2)} kg`,
+      `Partida (${guia.punto_partida_ubigeo}): ${guia.punto_partida_direccion}`,
+      `Llegada (${guia.punto_llegada_ubigeo}): ${guia.punto_llegada_direccion}`,
+      `Receptor: ${guia.receptor_nombre ?? "-"} ${guia.receptor_dni ? `(DNI: ${guia.receptor_dni})` : ""}`
+    );
 
     if (guia.pedido_id) {
       const { data: pedGuia } = await supabase
@@ -421,9 +449,77 @@ export async function GET(
   const simbolo = moneda === "PEN" ? "S/ " : "US$ ";
   const fechaFormateada = fechaEmision.slice(0, 19).replace("T", " ");
 
-  const filasHtml = lineas
-    .map(
-      (l, i) => `
+  if (quiereDescargaBinaria) {
+    const pdfBytes = await generarPdfDocumentoBinario({
+      tipoDoc,
+      esTicket,
+      titulo,
+      numeroDoc,
+      fechaFormateada,
+      empresa: {
+        razonSocial: emp?.razon_social ?? "FERREMAX INDUSTRIAL S.A.C.",
+        ruc: emp?.ruc ?? "20604589123",
+        direccion: emp?.direccion_fiscal ?? "",
+        sede: alm
+          ? `${alm.nombre}${alm.codigo_tienda ? ` (${alm.codigo_tienda})` : ""}`
+          : "",
+      },
+      cliente: cli
+        ? {
+            razonSocial: cli.razon_social,
+            tipoDocumento: cli.tipo_documento,
+            numeroDocumento: cli.numero_documento,
+            direccion: cli.direccion_fiscal,
+          }
+        : null,
+      condicion,
+      moneda,
+      tcTienda,
+      pesoTotalKg,
+      extraLineas: extraLineasPdf,
+      observacion,
+      lineas,
+      esFob,
+      subtotalUsd,
+      igvUsd,
+      totalUsd,
+      subtotalPen,
+      igvPen,
+      totalPen,
+    });
+
+    const slugNumero = numeroDoc
+      .replace(/[^A-Za-z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    const filename = `${tipoDoc}-${slugNumero || docId}${esTicket ? "-ticket" : ""}.pdf`;
+
+    return new NextResponse(Buffer.from(pdfBytes), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="${filename}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  const filasHtml = esTicket
+    ? lineas
+        .map(
+          (l) => `
+      <tr>
+        <td class="ticket-desc">
+          <div class="ticket-cod">${escapeHtml(l.codigo)}</div>
+          <div>${escapeHtml(l.descripcion)}</div>
+          <div class="ticket-sub">${l.cantidad} ${escapeHtml(l.unidad)} x ${fmtMoney(l.pu, simbolo)}</div>
+        </td>
+        <td class="num ticket-total">${fmtMoney(l.total, simbolo)}</td>
+      </tr>`
+        )
+        .join("")
+    : lineas
+        .map(
+          (l, i) => `
       <tr>
         <td class="num">${i + 1}</td>
         <td>${escapeHtml(l.codigo)}</td>
@@ -432,8 +528,10 @@ export async function GET(
         <td class="num">${fmtMoney(l.pu, simbolo)}</td>
         <td class="num">${fmtMoney(l.total, simbolo)}</td>
       </tr>`
-    )
-    .join("");
+        )
+        .join("");
+
+  const downloadUrl = `/api/documentos/${tipoDoc}/${docId}/pdf?formato=${esTicket ? "ticket" : "a4"}&download=1`;
 
   const html = `<!DOCTYPE html>
 <html lang="es">
@@ -442,73 +540,104 @@ export async function GET(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(titulo)} ${escapeHtml(numeroDoc)}</title>
   <style>
-    @page { size: ${esTicket ? "80mm auto" : "A4 portrait"}; margin: ${esTicket ? "4mm" : "12mm"}; }
+    @page { size: ${esTicket ? "80mm auto" : "A4 portrait"}; margin: ${esTicket ? "3mm" : "12mm"}; }
     * { box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      overflow-x: hidden;
+    }
     body {
       font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       color: #0f172a;
       margin: 0;
-      padding: ${esTicket ? "8px" : "20px"};
+      padding: ${esTicket ? "8px 4px" : "20px"};
       font-size: ${esTicket ? "11px" : "12px"};
       line-height: 1.4;
       background: #f8fafc;
     }
     .sheet {
-      max-width: ${esTicket ? "76mm" : "190mm"};
+      width: 100%;
+      max-width: ${esTicket ? "min(80mm, 100%)" : "190mm"};
       margin: 0 auto;
       background: #ffffff;
-      padding: ${esTicket ? "8px" : "20px"};
+      padding: ${esTicket ? "10px" : "20px"};
       border: 1px solid #e2e8f0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .toolbar {
-      max-width: ${esTicket ? "76mm" : "190mm"};
-      margin: 0 auto 12px;
+      width: 100%;
+      max-width: ${esTicket ? "min(80mm, 100%)" : "190mm"};
+      margin: 0 auto 10px;
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       justify-content: flex-end;
     }
     .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       background: #0f172a;
       color: #fff;
       border: 0;
-      padding: 8px 14px;
+      padding: 8px 12px;
       border-radius: 6px;
       font-size: 12px;
       font-weight: 600;
+      text-decoration: none;
       cursor: pointer;
+    }
+    .btn-primary {
+      background: #0f766e;
     }
     .header {
       display: flex;
       flex-direction: ${esTicket ? "column" : "row"};
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       border-bottom: 2px solid #0f172a;
       padding-bottom: 10px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     .doc-box {
       border: 1.5px solid #0f172a;
-      padding: 8px 12px;
+      padding: 8px 10px;
       text-align: center;
-      min-width: ${esTicket ? "100%" : "220px"};
+      width: ${esTicket ? "100%" : "auto"};
+      min-width: ${esTicket ? "0" : "220px"};
     }
     .doc-box h2 { margin: 0 0 4px; font-size: ${esTicket ? "12px" : "14px"}; }
     .doc-box .num-doc { font-size: ${esTicket ? "14px" : "16px"}; font-weight: 700; }
-    .meta { margin-bottom: 12px; }
+    .meta { margin-bottom: 10px; }
     .meta p { margin: 3px 0; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    th, td { border-bottom: 1px solid #cbd5e1; padding: 6px 4px; text-align: left; }
-    th { background: #f1f5f9; font-weight: 700; font-size: 11px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      ${esTicket ? "table-layout: fixed;" : ""}
+    }
+    th, td {
+      border-bottom: 1px solid #cbd5e1;
+      padding: ${esTicket ? "5px 3px" : "6px 4px"};
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #f1f5f9; font-weight: 700; font-size: ${esTicket ? "10px" : "11px"}; }
     .num { text-align: right; white-space: nowrap; }
+    .ticket-desc { width: 72%; font-size: 10px; overflow-wrap: anywhere; }
+    .ticket-cod { font-weight: 700; color: #0f766e; }
+    .ticket-sub { font-size: 9.5px; color: #475569; margin-top: 1px; }
+    .ticket-total { width: 28%; font-size: 10.5px; font-weight: 700; }
     .totales {
-      margin-top: 12px;
+      margin-top: 10px;
       margin-left: auto;
       width: ${esTicket ? "100%" : "280px"};
       border-top: 1.5px solid #0f172a;
       padding-top: 8px;
     }
     .totales-row { display: flex; justify-content: space-between; margin: 3px 0; }
-    .totales-row.total { font-weight: 700; font-size: 14px; border-top: 1px solid #cbd5e1; padding-top: 4px; }
+    .totales-row.total { font-weight: 700; font-size: ${esTicket ? "13px" : "14px"}; border-top: 1px solid #cbd5e1; padding-top: 4px; }
     @media print {
       body { background: #fff; padding: 0; }
       .toolbar { display: none; }
@@ -518,12 +647,13 @@ export async function GET(
 </head>
 <body>
   <div class="toolbar">
-    <button class="btn" onclick="window.print()">Imprimir / Guardar PDF</button>
+    <a class="btn btn-primary" href="${escapeHtml(downloadUrl)}">Descargar PDF</a>
+    <button class="btn" onclick="window.print()">Imprimir</button>
   </div>
   <div class="sheet">
     <div class="header">
       <div>
-        <h1 style="margin:0 0 4px;font-size:${esTicket ? "14px" : "17px"};">${escapeHtml(emp?.razon_social ?? "FERREMAX INDUSTRIAL S.A.C.")}</h1>
+        <h1 style="margin:0 0 4px;font-size:${esTicket ? "13px" : "17px"};">${escapeHtml(emp?.razon_social ?? "FERREMAX INDUSTRIAL S.A.C.")}</h1>
         <div>RUC: ${escapeHtml(emp?.ruc ?? "20604589123")}</div>
         <div>${escapeHtml(emp?.direccion_fiscal ?? "")}</div>
         <div>Sede: ${escapeHtml(alm?.nombre ?? "")} ${alm?.codigo_tienda ? `(${escapeHtml(alm.codigo_tienda)})` : ""}</div>
@@ -544,14 +674,21 @@ export async function GET(
 
     <table>
       <thead>
-        <tr>
+        ${
+          esTicket
+            ? `<tr>
+          <th class="ticket-desc">Item</th>
+          <th class="num ticket-total">Total</th>
+        </tr>`
+            : `<tr>
           <th class="num">#</th>
           <th>Codigo</th>
           <th>Descripcion</th>
           <th class="num">Cant.</th>
           <th class="num">P.U.</th>
           <th class="num">Total</th>
-        </tr>
+        </tr>`
+        }
       </thead>
       <tbody>
         ${filasHtml}
@@ -563,7 +700,7 @@ export async function GET(
         ? `
     <div class="totales">
       <div class="totales-row"><span>Op. Gravada (${escapeHtml(moneda)}):</span><span>${fmtMoney(moneda === "PEN" ? subtotalPen : subtotalUsd, simbolo)}</span></div>
-      <div class="totales-row"><span>IGV 18% (${escapeHtml(moneda)}):</span><span>${fmtMoney(moneda === "PEN" ? igvPen : igvUsd, simbolo)}</span></div>
+      <div class="totales-row"><span>IGV ${esFob ? "0% (FOB)" : "18%"} (${escapeHtml(moneda)}):</span><span>${fmtMoney(moneda === "PEN" ? igvPen : igvUsd, simbolo)}</span></div>
       <div class="totales-row total"><span>TOTAL (${escapeHtml(moneda)}):</span><span>${fmtMoney(moneda === "PEN" ? totalPen : totalUsd, simbolo)}</span></div>
       <div class="totales-row" style="font-size:11px;color:#475569;"><span>Ref. ${moneda === "PEN" ? "USD" : "PEN"}:</span><span>${moneda === "PEN" ? fmtMoney(totalUsd, "US$ ") : fmtMoney(totalPen, "S/ ")}</span></div>
     </div>`

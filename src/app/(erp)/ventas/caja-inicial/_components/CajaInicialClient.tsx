@@ -12,15 +12,20 @@ import {
   ChevronLeft,
   ChevronRight,
   Coins,
+  FileDown,
   KeyRound,
+  Lock,
+  Printer,
   RotateCcw,
   Search,
   ShieldAlert,
 } from "lucide-react";
 import {
+  cerrarCajaAction,
   guardarAperturaCajaTcAction,
   listarHistoricoTc,
   obtenerContextoOperativo,
+  obtenerResumenCierreCajaAction,
 } from "@/features/caja-tc/actions";
 import {
   AperturaCajaTcSchema,
@@ -85,6 +90,14 @@ export function CajaInicialClient({
   const [resultadoGuardado, setResultadoGuardado] =
     useState<AperturaCajaDTO | null>(null);
 
+  // Estado para tab Cierre de Caja y Arqueo
+  const [efectivoFisicoPenInput, setEfectivoFisicoPenInput] = useState<string>("");
+  const [efectivoFisicoUsdInput, setEfectivoFisicoUsdInput] = useState<string>("0");
+  const [observacionesCierre, setObservacionesCierre] = useState<string>("");
+  const [cerrandoCaja, setCerrandoCaja] = useState(false);
+  const [errorCierre, setErrorCierre] = useState<string | null>(null);
+  const [okCierre, setOkCierre] = useState<string | null>(null);
+
   const { data: contexto } = useQuery({
     queryKey: queryKeys.contextoOperativo,
     queryFn: async () => {
@@ -99,6 +112,13 @@ export function CajaInicialClient({
   const puedeEditar =
     contexto.perfil.rol === "ADMIN" ||
     contexto.perfil.rol === "CAJA_CREDITOS";
+
+  const minCajaPen = Number(
+    contexto.configuracionOperativa?.caja_monto_minimo_pen ?? 0
+  );
+  const maxCajaPen = Number(
+    contexto.configuracionOperativa?.caja_monto_maximo_pen ?? 50000
+  );
 
   const tcHoyExiste =
     contexto.tcVigente !== null && contexto.tcVigente.fecha === fechaHoyLima;
@@ -156,6 +176,16 @@ export function CajaInicialClient({
     setErrorAccion(null);
     setResultadoGuardado(null);
 
+    if (
+      valores.montoAperturaPen < minCajaPen ||
+      valores.montoAperturaPen > maxCajaPen
+    ) {
+      setErrorAccion(
+        `El monto de apertura (S/ ${valores.montoAperturaPen.toFixed(2)}) debe ubicarse entre S/ ${minCajaPen.toFixed(2)} y S/ ${maxCajaPen.toFixed(2)} configurados por administracion.`
+      );
+      return;
+    }
+
     if (tcModificadoHoy && !valores.pinSupervisor?.trim()) {
       setErrorAccion(
         "El Tipo de Cambio del dia ya fue fijado. Ingrese el PIN de supervisor para autorizar la modificacion."
@@ -177,8 +207,91 @@ export function CajaInicialClient({
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.contextoOperativo }),
       queryClient.invalidateQueries({ queryKey: ["tc-historico"] }),
+      queryClient.invalidateQueries({ queryKey: ["cierre-caja"] }),
     ]);
     router.refresh();
+  };
+
+  const {
+    data: cierreData,
+    isLoading: cargandoCierre,
+    error: errorCierreQuery,
+    refetch: recargarCierre,
+  } = useQuery({
+    queryKey: ["cierre-caja", contexto.almacenActivo?.id ?? "none", fechaHoyLima],
+    queryFn: async () => {
+      if (!contexto.almacenActivo?.id) return null;
+      const res = await obtenerResumenCierreCajaAction(
+        contexto.almacenActivo.id,
+        fechaHoyLima
+      );
+      if (!res.ok) throw new Error(res.error.mensajeUsuario);
+      return res.datos;
+    },
+    enabled: Boolean(contexto.almacenActivo?.id) && puedeEditar,
+    staleTime: 15_000,
+  });
+
+  useEffect(() => {
+    if (!cierreData) return;
+    if (cierreData.efectivoFisicoPenGuardado !== null) {
+      setEfectivoFisicoPenInput(String(cierreData.efectivoFisicoPenGuardado));
+    } else if (efectivoFisicoPenInput === "") {
+      setEfectivoFisicoPenInput(String(cierreData.esperadoEfectivoPen));
+    }
+    if (cierreData.efectivoFisicoUsdGuardado !== null) {
+      setEfectivoFisicoUsdInput(String(cierreData.efectivoFisicoUsdGuardado));
+    }
+  }, [cierreData, efectivoFisicoPenInput]);
+
+  const fisicoPenObs = Number(efectivoFisicoPenInput || 0);
+  const fisicoUsdObs = Number(efectivoFisicoUsdInput || 0);
+  const difPenCalc = cierreData
+    ? Number((fisicoPenObs - cierreData.esperadoEfectivoPen).toFixed(2))
+    : 0;
+  const difUsdCalc = cierreData
+    ? Number((fisicoUsdObs - cierreData.esperadoEfectivoUsd).toFixed(2))
+    : 0;
+
+  const ejecutarCierreCaja = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contexto.almacenActivo?.id) return;
+    setErrorCierre(null);
+    setOkCierre(null);
+
+    if (!Number.isFinite(fisicoPenObs) || fisicoPenObs < 0) {
+      setErrorCierre("Ingrese un monto de efectivo fisico PEN valido >= 0.");
+      return;
+    }
+    if (!Number.isFinite(fisicoUsdObs) || fisicoUsdObs < 0) {
+      setErrorCierre("Ingrese un monto de efectivo fisico USD valido >= 0.");
+      return;
+    }
+
+    setCerrandoCaja(true);
+    try {
+      const res = await cerrarCajaAction({
+        almacenId: contexto.almacenActivo.id,
+        fecha: fechaHoyLima,
+        efectivoFisicoPen: fisicoPenObs,
+        efectivoFisicoUsd: fisicoUsdObs,
+        observaciones: observacionesCierre.trim() || undefined,
+      });
+      if (!res.ok) {
+        setErrorCierre(res.error.mensajeUsuario);
+        return;
+      }
+      setOkCierre(
+        `Cierre de caja registrado (${fechaHoyLima}). Diferencia PEN: S/ ${difPenCalc.toFixed(2)} | USD: US$ ${difUsdCalc.toFixed(2)}.`
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["cierre-caja"] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.contextoOperativo }),
+      ]);
+      router.refresh();
+    } finally {
+      setCerrandoCaja(false);
+    }
   };
 
   // Query de Tipo de Cambio Historico
@@ -333,6 +446,7 @@ export function CajaInicialClient({
       <Tabs value={tabActiva} onValueChange={setTabActiva}>
         <TabsList ariaLabel="Secciones de Caja Inicial y Tipo de Cambio">
           <TabsTrigger value="caja-tc">Caja Inicial &amp; T.C. del Dia</TabsTrigger>
+          <TabsTrigger value="cierre-caja">Cierre de Caja y Arqueo</TabsTrigger>
           <TabsTrigger value="historico">Tipo de Cambio Historico</TabsTrigger>
         </TabsList>
 
@@ -428,12 +542,17 @@ export function CajaInicialClient({
                         id="montoAperturaPen"
                         type="number"
                         step="0.01"
-                        min="0"
+                        min={minCajaPen}
+                        max={maxCajaPen}
                         disabled={!puedeEditar}
                         hasError={Boolean(errors.montoAperturaPen)}
                         className="font-tabular"
                         {...register("montoAperturaPen")}
                       />
+                      <p className="font-tabular text-xs text-[var(--text-secondary)]">
+                        Rango permitido por administracion: S/ {minCajaPen.toFixed(2)} a S/{" "}
+                        {maxCajaPen.toFixed(2)}
+                      </p>
                       {errors.montoAperturaPen ? (
                         <p role="alert" className="text-xs text-[#b91c1c]">
                           {errors.montoAperturaPen.message}
@@ -688,7 +807,343 @@ export function CajaInicialClient({
           </div>
         </TabsContent>
 
-        {/* Pestana 2: Tipo de Cambio Historico */}
+        {/* Pestana 2: Cierre de Caja y Arqueo */}
+        <TabsContent value="cierre-caja" className="space-y-4">
+          {!puedeEditar ? (
+            <div
+              role="status"
+              className="rounded-[var(--radius-surface)] border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] p-4 text-sm text-[var(--status-warning-fg)]"
+            >
+              Solo ADMIN o CAJA_CREDITOS pueden ejecutar el cierre y arqueo de caja.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-[var(--text-primary)]">
+                    Consolidado del Dia ({fechaHoyLima})
+                  </h2>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Ingresos en PEN y USD desglosados por contado efectivo, transferencia/Yape/Plin, tarjeta, letras cobradas y credito emitido.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => recargarCierre()}
+                  >
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    <span>Actualizar Totales</span>
+                  </Button>
+                  {contexto.almacenActivo?.id ? (
+                    <>
+                      <a
+                        href={`/api/caja/cierre/pdf?almacenId=${encodeURIComponent(contexto.almacenActivo.id)}&fecha=${encodeURIComponent(fechaHoyLima)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+                      >
+                        <Printer className="h-4 w-4" aria-hidden="true" />
+                        <span>Vista Imprimible</span>
+                      </a>
+                      <a
+                        href={`/api/caja/cierre/pdf?almacenId=${encodeURIComponent(contexto.almacenActivo.id)}&fecha=${encodeURIComponent(fechaHoyLima)}&download=1`}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--brand-steel)] bg-[var(--brand-steel-soft)] px-3 text-xs font-semibold text-[var(--brand-steel)] hover:bg-[var(--bg-subtle)]"
+                      >
+                        <FileDown className="h-4 w-4" aria-hidden="true" />
+                        <span>Descargar PDF</span>
+                      </a>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+
+              {errorCierreQuery ? (
+                <div
+                  role="alert"
+                  className="rounded-[var(--radius-control)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-xs font-medium text-[var(--status-danger-fg)]"
+                >
+                  {errorCierreQuery instanceof Error
+                    ? errorCierreQuery.message
+                    : "Error cargando cierre de caja"}
+                </div>
+              ) : null}
+
+              {cargandoCierre || !cierreData ? (
+                <Card>
+                  <CardContent className="py-8 text-center text-sm text-[var(--text-secondary)]">
+                    Calculando movimientos del dia...
+                  </CardContent>
+                </Card>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <Card>
+                      <CardContent className="p-4 space-y-1 font-tabular">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                          Fondo Apertura
+                        </p>
+                        <p className="text-lg font-bold text-[var(--text-primary)]">
+                          S/ {cierreData.aperturaPen.toFixed(2)}
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          US$ {cierreData.aperturaUsd.toFixed(2)}
+                        </p>
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardContent className="p-4 space-y-1 font-tabular">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                          Contado Efectivo
+                        </p>
+                        <p className="text-lg font-bold text-[var(--status-success-fg)]">
+                          S/ {cierreData.contadoEfectivoPen.toFixed(2)}
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          US$ {cierreData.contadoEfectivoUsd.toFixed(2)}
+                        </p>
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardContent className="p-4 space-y-1 font-tabular">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                          Transferencia / Yape / Plin
+                        </p>
+                        <p className="text-lg font-bold text-[var(--brand-steel)]">
+                          S/ {cierreData.transferenciaYapePlinPen.toFixed(2)}
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          US$ {cierreData.transferenciaYapePlinUsd.toFixed(2)}
+                        </p>
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardContent className="p-4 space-y-1 font-tabular">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                          Tarjeta (POS)
+                        </p>
+                        <p className="text-lg font-bold text-[var(--text-primary)]">
+                          S/ {cierreData.tarjetaPen.toFixed(2)}
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          US$ {cierreData.tarjetaUsd.toFixed(2)}
+                        </p>
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardContent className="p-4 space-y-1 font-tabular">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                          Credito Emitido (Por Cobrar)
+                        </p>
+                        <p className="text-lg font-bold text-[var(--status-warning-fg)]">
+                          S/ {cierreData.creditoPen.toFixed(2)}
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          US$ {cierreData.creditoUsd.toFixed(2)}
+                        </p>
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardContent className="p-4 space-y-1 font-tabular">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                          Letras Cobradas
+                        </p>
+                        <p className="text-lg font-bold text-[var(--text-primary)]">
+                          S/ {cierreData.letrasCobradasPen.toFixed(2)}
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          US$ {cierreData.letrasCobradasUsd.toFixed(2)}
+                        </p>
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  <Card>
+                    <CardHeader>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <CardTitle className="text-base">
+                            Arqueo Fisico de Efectivo y Cierre
+                          </CardTitle>
+                          <CardDescription>
+                            Efectivo esperado = Fondo Apertura + Ventas Contado Efectivo + Abonos Efectivo ({cierreData.cantidadComprobantes} comprobante(s), {cierreData.cantidadPagos} abono(s) hoy).
+                          </CardDescription>
+                        </div>
+                        <Badge
+                          variant={
+                            cierreData.cajaEstado === "CERRADA"
+                              ? "success"
+                              : cierreData.cajaEstado === "ABIERTA"
+                                ? "steel"
+                                : "warning"
+                          }
+                        >
+                          {cierreData.cajaEstado}
+                        </Badge>
+                      </div>
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={ejecutarCierreCaja} className="space-y-4">
+                        {errorCierre ? (
+                          <div
+                            role="alert"
+                            className="rounded-[var(--radius-control)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-sm font-medium text-[var(--status-danger-fg)]"
+                          >
+                            {errorCierre}
+                          </div>
+                        ) : null}
+                        {okCierre ? (
+                          <div
+                            role="status"
+                            className="rounded-[var(--radius-control)] border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-3 text-sm font-medium text-[var(--status-success-fg)]"
+                          >
+                            {okCierre}
+                          </div>
+                        ) : null}
+
+                        <div className="grid grid-cols-1 gap-4 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-4 sm:grid-cols-2">
+                          <div>
+                            <p className="text-xs text-[var(--text-secondary)]">
+                              Efectivo Esperado en Caja (PEN)
+                            </p>
+                            <p className="font-tabular text-xl font-bold text-[var(--text-primary)]">
+                              S/ {cierreData.esperadoEfectivoPen.toFixed(2)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-[var(--text-secondary)]">
+                              Efectivo Esperado en Caja (USD)
+                            </p>
+                            <p className="font-tabular text-xl font-bold text-[var(--text-primary)]">
+                              US$ {cierreData.esperadoEfectivoUsd.toFixed(2)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div className="space-y-1.5">
+                            <label
+                              htmlFor="cierre-fisico-pen"
+                              className="text-sm font-semibold text-[var(--text-primary)]"
+                            >
+                              Efectivo Fisico Contado (S/ PEN) *
+                            </label>
+                            <Input
+                              id="cierre-fisico-pen"
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={efectivoFisicoPenInput}
+                              onChange={(e) => setEfectivoFisicoPenInput(e.target.value)}
+                              className="font-tabular"
+                              required
+                            />
+                            <p className="font-tabular text-xs font-semibold">
+                              Diferencia PEN:{" "}
+                              <span
+                                className={
+                                  difPenCalc === 0
+                                    ? "text-[var(--status-success-fg)]"
+                                    : difPenCalc > 0
+                                      ? "text-[var(--brand-steel)]"
+                                      : "text-[var(--status-danger-fg)]"
+                                }
+                              >
+                                {difPenCalc > 0
+                                  ? `Sobrante +S/ ${difPenCalc.toFixed(2)}`
+                                  : difPenCalc < 0
+                                    ? `Faltante -S/ ${Math.abs(difPenCalc).toFixed(2)}`
+                                    : "Cuadre exacto (S/ 0.00)"}
+                              </span>
+                            </p>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label
+                              htmlFor="cierre-fisico-usd"
+                              className="text-sm font-semibold text-[var(--text-primary)]"
+                            >
+                              Efectivo Fisico Contado (US$ USD)
+                            </label>
+                            <Input
+                              id="cierre-fisico-usd"
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={efectivoFisicoUsdInput}
+                              onChange={(e) => setEfectivoFisicoUsdInput(e.target.value)}
+                              className="font-tabular"
+                              required
+                            />
+                            <p className="font-tabular text-xs font-semibold">
+                              Diferencia USD:{" "}
+                              <span
+                                className={
+                                  difUsdCalc === 0
+                                    ? "text-[var(--status-success-fg)]"
+                                    : difUsdCalc > 0
+                                      ? "text-[var(--brand-steel)]"
+                                      : "text-[var(--status-danger-fg)]"
+                                }
+                              >
+                                {difUsdCalc > 0
+                                  ? `Sobrante +US$ ${difUsdCalc.toFixed(2)}`
+                                  : difUsdCalc < 0
+                                    ? `Faltante -US$ ${Math.abs(difUsdCalc).toFixed(2)}`
+                                    : "Cuadre exacto (US$ 0.00)"}
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="cierre-observaciones"
+                            className="text-sm font-semibold text-[var(--text-primary)]"
+                          >
+                            Observaciones del Arqueo
+                          </label>
+                          <Input
+                            id="cierre-observaciones"
+                            value={observacionesCierre}
+                            onChange={(e) => setObservacionesCierre(e.target.value)}
+                            placeholder="Ej: Arqueo de cierre turno tarde sin observaciones"
+                            maxLength={500}
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Button
+                            type="submit"
+                            variant="brand"
+                            loading={cerrandoCaja}
+                            disabled={cierreData.cajaEstado === "SIN_APERTURA"}
+                          >
+                            <Lock className="h-4 w-4" aria-hidden="true" />
+                            <span>
+                              {cierreData.cajaEstado === "CERRADA"
+                                ? "Actualizar Cierre y Arqueo"
+                                : "Cerrar Caja y Registrar Arqueo"}
+                            </span>
+                          </Button>
+                        </div>
+                      </form>
+                    </CardContent>
+                  </Card>
+                </>
+              )}
+            </div>
+          )}
+        </TabsContent>
+
+        {/* Pestana 3: Tipo de Cambio Historico */}
         <TabsContent value="historico" className="space-y-4">
           <Card>
             <CardHeader>

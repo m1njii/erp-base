@@ -29,9 +29,9 @@ import {
 const FiltroCatalogoPortalSchema = z.object({
   q: z.string().trim().max(100).optional(),
   categoria: z.string().trim().max(30).optional(),
-  aro: z.string().trim().max(20).optional(),
-  ancho: z.string().trim().max(20).optional(),
-  perfil: z.string().trim().max(20).optional(),
+  atributoPrimario: z.string().trim().max(40).optional(),
+  atributoSecundario: z.string().trim().max(40).optional(),
+  atributoTerciario: z.string().trim().max(40).optional(),
   marca: z.string().trim().max(80).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(60).default(24),
@@ -48,9 +48,9 @@ export interface ProductoPortalDTO {
   marca: string;
   modelo: string | null;
   medida_busqueda: string | null;
-  aro: string | null;
-  ancho: string | null;
-  perfil: string | null;
+  atributo_primario: string | null;
+  atributo_secundario: string | null;
+  atributo_terciario: string | null;
   aplicacion: string | null;
   peso_kg: number;
   categoria_codigo: string;
@@ -179,7 +179,7 @@ export async function listarCatalogoPortalAction(
   let qProd = supabase
     .from("productos")
     .select(
-      "id, codigo, categoria_id, descripcion, marca, modelo, medida_busqueda, aro, ancho, perfil, aplicacion, peso_kg, especificaciones, url_foto, url_ficha_tecnica, urls_video",
+      "id, codigo, categoria_id, descripcion, marca, modelo, medida_busqueda, atributo_primario, atributo_secundario, atributo_terciario, aplicacion, peso_kg, especificaciones, url_foto, url_ficha_tecnica, urls_video",
       { count: "exact" }
     )
     .eq("activo", true)
@@ -196,11 +196,24 @@ export async function listarCatalogoPortalAction(
     );
     if (catMatch) qProd = qProd.eq("categoria_id", catMatch.id);
   }
-  if (f.aro) qProd = qProd.ilike("aro", `%${f.aro.replace(/[%(),]/g, "")}%`);
-  if (f.ancho)
-    qProd = qProd.ilike("ancho", `%${f.ancho.replace(/[%(),]/g, "")}%`);
-  if (f.perfil)
-    qProd = qProd.ilike("perfil", `%${f.perfil.replace(/[%(),]/g, "")}%`);
+  if (f.atributoPrimario) {
+    qProd = qProd.ilike(
+      "atributo_primario",
+      `%${f.atributoPrimario.replace(/[%(),]/g, "")}%`
+    );
+  }
+  if (f.atributoSecundario) {
+    qProd = qProd.ilike(
+      "atributo_secundario",
+      `%${f.atributoSecundario.replace(/[%(),]/g, "")}%`
+    );
+  }
+  if (f.atributoTerciario) {
+    qProd = qProd.ilike(
+      "atributo_terciario",
+      `%${f.atributoTerciario.replace(/[%(),]/g, "")}%`
+    );
+  }
   if (f.marca)
     qProd = qProd.ilike("marca", `%${f.marca.replace(/[%(),]/g, "")}%`);
   if (f.q && f.q.trim().length > 0) {
@@ -282,9 +295,9 @@ export async function listarCatalogoPortalAction(
       marca: p.marca as string,
       modelo: (p.modelo as string | null) ?? null,
       medida_busqueda: (p.medida_busqueda as string | null) ?? null,
-      aro: (p.aro as string | null) ?? null,
-      ancho: (p.ancho as string | null) ?? null,
-      perfil: (p.perfil as string | null) ?? null,
+      atributo_primario: (p.atributo_primario as string | null) ?? null,
+      atributo_secundario: (p.atributo_secundario as string | null) ?? null,
+      atributo_terciario: (p.atributo_terciario as string | null) ?? null,
       aplicacion: (p.aplicacion as string | null) ?? null,
       peso_kg: Number(p.peso_kg ?? 0),
       categoria_codigo: cat?.codigo ?? "GENERAL",
@@ -602,6 +615,19 @@ export async function listarEstadoCuentaPortalAction(): Promise<
       razon_social: string;
       direccion_agencia: string;
     }>;
+    pagos: Array<{
+      id: string;
+      comprobante_id: string;
+      comprobante_numero: string;
+      fecha_pago: string;
+      metodo_pago: string;
+      moneda: string;
+      monto_original: number;
+      monto_usd_equivalente: number;
+      numero_operacion: string | null;
+      numero_letra: string | null;
+      estado_letra: string | null;
+    }>;
   }>
 > {
   const sesionRes = await requerirSesion(["CLIENTE"]);
@@ -618,7 +644,7 @@ export async function listarEstadoCuentaPortalAction(): Promise<
 
   const supabase = await crearClienteSupabaseServer();
 
-  const [cliRes, compRes, dirRes, agRes] = await Promise.all([
+  const [cliRes, compRes, dirRes, agRes, pagosRes] = await Promise.all([
     supabase
       .from("clientes")
       .select(
@@ -642,6 +668,14 @@ export async function listarEstadoCuentaPortalAction(): Promise<
       .select("id, ruc, razon_social, direccion_agencia")
       .eq("activo", true)
       .order("razon_social", { ascending: true }),
+    supabase
+      .from("pagos_cobranzas")
+      .select(
+        "id, comprobante_id, fecha_pago, metodo_pago, moneda, monto_original, monto_usd_equivalente, numero_operacion, numero_letra, estado_letra"
+      )
+      .eq("cliente_id", clienteId)
+      .order("fecha_pago", { ascending: false })
+      .limit(50),
   ]);
 
   if (cliRes.error || !cliRes.data) {
@@ -651,6 +685,12 @@ export async function listarEstadoCuentaPortalAction(): Promise<
   const c = cliRes.data;
   const linea = Number(c.linea_credito_usd ?? 0);
   const deuda = Number(c.deuda_actual_usd ?? 0);
+  const compDtos = (compRes.data ?? []).map((comp) =>
+    ComprobanteDTOSchema.parse(comp)
+  );
+  const mapCompNum = new Map(
+    compDtos.map((comp) => [comp.id, comp.numero_formateado])
+  );
 
   const payload = asegurarSinClavesSensibles("CLIENTE", {
     cliente: {
@@ -667,9 +707,7 @@ export async function listarEstadoCuentaPortalAction(): Promise<
       es_moroso: Boolean(c.es_moroso),
       bloqueado_venta: Boolean(c.bloqueado_venta),
     },
-    comprobantes: (compRes.data ?? []).map((comp) =>
-      ComprobanteDTOSchema.parse(comp)
-    ),
+    comprobantes: compDtos,
     direcciones: (dirRes.data ?? []).map((d) => ({
       id: d.id as string,
       etiqueta: d.etiqueta as string,
@@ -682,6 +720,20 @@ export async function listarEstadoCuentaPortalAction(): Promise<
       ruc: a.ruc as string,
       razon_social: a.razon_social as string,
       direccion_agencia: a.direccion_agencia as string,
+    })),
+    pagos: (pagosRes.data ?? []).map((p) => ({
+      id: p.id as string,
+      comprobante_id: p.comprobante_id as string,
+      comprobante_numero:
+        mapCompNum.get(p.comprobante_id as string) ?? "COMPROBANTE",
+      fecha_pago: p.fecha_pago as string,
+      metodo_pago: p.metodo_pago as string,
+      moneda: p.moneda as string,
+      monto_original: Number(p.monto_original ?? 0),
+      monto_usd_equivalente: Number(p.monto_usd_equivalente ?? 0),
+      numero_operacion: (p.numero_operacion as string | null) ?? null,
+      numero_letra: (p.numero_letra as string | null) ?? null,
+      estado_letra: (p.estado_letra as string | null) ?? null,
     })),
   });
 

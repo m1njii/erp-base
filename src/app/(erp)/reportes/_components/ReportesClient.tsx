@@ -29,6 +29,7 @@ export interface ReportesOperativosData {
     pendientes: number;
     montoTotalUsd: number;
     montoTotalPen: number;
+    adelantoSeparacionesUsd?: number;
     utilidadNetaUsd?: number;
     margenPromedioPct?: number;
   };
@@ -42,6 +43,7 @@ export interface ReportesOperativosData {
   };
   creditosResumen: {
     totalPorCobrarUsd: number;
+    saldoSeparacionesUsd?: number;
     clientesMorosos: number;
     clientesBloqueados: number;
   };
@@ -64,6 +66,7 @@ export function ReportesClient({
   errorInicial: string | null;
 }) {
   const esAdmin = contextoInicial.perfil.rol === "ADMIN";
+  const esAlmacenero = contextoInicial.perfil.rol === "ALMACENERO";
 
   const [almacenInput, setAlmacenInput] = useState<string>("");
   const [fechaDesdeInput, setFechaDesdeInput] = useState<string>("");
@@ -165,10 +168,12 @@ export function ReportesClient({
           Control Gerencial y Operativo
         </p>
         <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
-          Reportes Operativos
+          {esAlmacenero ? "Reporte de Situacion de Inventario" : "Reportes Operativos"}
         </h1>
         <p className="text-sm text-[var(--text-secondary)]">
-          Resumen en tiempo real de ventas, situacion de inventario por sede y cartera por cobrar.
+          {esAlmacenero
+            ? "Resumen en tiempo real del stock fisico, reservado, disponible y alertas de reposicion por sede."
+            : "Resumen en tiempo real de ventas (excluye borradores; separaciones suman adelanto), situacion de inventario por sede y cartera por cobrar."}
         </p>
       </div>
 
@@ -262,78 +267,86 @@ export function ReportesClient({
         />
       ) : data ? (
         <>
-          {/* Bloque Ventas */}
-          <section className="space-y-3" aria-labelledby="rep-ventas-title">
-            <h2
-              id="rep-ventas-title"
-              className="text-sm font-bold uppercase tracking-wider text-[var(--text-secondary)]"
-            >
-              Resumen Comercial y Comprobantes
-            </h2>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Total Pedidos
-                  </p>
-                  <p className="mt-1 font-tabular text-2xl font-bold">
-                    {data.ventasResumen.totalPedidos}
-                  </p>
-                  <p className="mt-1 font-tabular text-xs text-[var(--text-secondary)]">
-                    Fact.: {data.ventasResumen.facturados} | Sep.:{" "}
-                    {data.ventasResumen.separados} | Pend.:{" "}
-                    {data.ventasResumen.pendientes}
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Monto Ventas USD
-                  </p>
-                  <p className="mt-1 font-tabular text-2xl font-bold text-[var(--brand-steel)]">
-                    ${data.ventasResumen.montoTotalUsd.toFixed(2)}
-                  </p>
-                  <p className="mt-1 font-tabular text-xs text-[var(--text-secondary)]">
-                    Ref: S/ {data.ventasResumen.montoTotalPen.toFixed(2)}
-                  </p>
-                </CardContent>
-              </Card>
-
-              {esAdmin && data.ventasResumen.utilidadNetaUsd !== undefined ? (
+          {/* Bloque Ventas y Cartera (oculto para ALMACENERO) */}
+          {!esAlmacenero ? (
+            <section className="space-y-3" aria-labelledby="rep-ventas-title">
+              <h2
+                id="rep-ventas-title"
+                className="text-sm font-bold uppercase tracking-wider text-[var(--text-secondary)]"
+              >
+                Resumen Comercial y Comprobantes
+              </h2>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <Card>
                   <CardContent className="p-4">
-                    <p className="text-xs text-[var(--brand-crimson)] font-semibold">
-                      Utilidad Neta USD (Admin)
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Total Pedidos
                     </p>
-                    <p className="mt-1 font-tabular text-2xl font-bold text-[var(--status-success-fg)]">
-                      ${data.ventasResumen.utilidadNetaUsd.toFixed(2)}
+                    <p className="mt-1 font-tabular text-2xl font-bold">
+                      {data.ventasResumen.totalPedidos}
                     </p>
                     <p className="mt-1 font-tabular text-xs text-[var(--text-secondary)]">
-                      Margen prom.:{" "}
-                      {(data.ventasResumen.margenPromedioPct ?? 0).toFixed(2)}%
+                      Fact.: {data.ventasResumen.facturados} | Sep.:{" "}
+                      {data.ventasResumen.separados} | Pend.:{" "}
+                      {data.ventasResumen.pendientes}
                     </p>
                   </CardContent>
                 </Card>
-              ) : null}
 
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Cartera por Cobrar
-                  </p>
-                  <p className="mt-1 font-tabular text-2xl font-bold text-[var(--status-warning-fg)]">
-                    ${data.creditosResumen.totalPorCobrarUsd.toFixed(2)}
-                  </p>
-                  <p className="mt-1 font-tabular text-xs text-[var(--text-secondary)]">
-                    Morosos: {data.creditosResumen.clientesMorosos} | Bloq.:{" "}
-                    {data.creditosResumen.clientesBloqueados}
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
-          </section>
+                <Card>
+                  <CardContent className="p-4">
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Monto Ventas USD
+                    </p>
+                    <p className="mt-1 font-tabular text-2xl font-bold text-[var(--brand-steel)]">
+                      ${data.ventasResumen.montoTotalUsd.toFixed(2)}
+                    </p>
+                    <p className="mt-1 font-tabular text-xs text-[var(--text-secondary)]">
+                      Ref: S/ {data.ventasResumen.montoTotalPen.toFixed(2)}
+                      {(data.ventasResumen.adelantoSeparacionesUsd ?? 0) > 0
+                        ? ` · Adelantos sep.: $${(data.ventasResumen.adelantoSeparacionesUsd ?? 0).toFixed(2)}`
+                        : ""}
+                    </p>
+                  </CardContent>
+                </Card>
+
+                {esAdmin && data.ventasResumen.utilidadNetaUsd !== undefined ? (
+                  <Card>
+                    <CardContent className="p-4">
+                      <p className="text-xs text-[var(--brand-crimson)] font-semibold">
+                        Utilidad Neta USD (Admin)
+                      </p>
+                      <p className="mt-1 font-tabular text-2xl font-bold text-[var(--status-success-fg)]">
+                        ${data.ventasResumen.utilidadNetaUsd.toFixed(2)}
+                      </p>
+                      <p className="mt-1 font-tabular text-xs text-[var(--text-secondary)]">
+                        Margen prom.:{" "}
+                        {(data.ventasResumen.margenPromedioPct ?? 0).toFixed(2)}%
+                      </p>
+                    </CardContent>
+                  </Card>
+                ) : null}
+
+                <Card>
+                  <CardContent className="p-4">
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Cartera por Cobrar
+                    </p>
+                    <p className="mt-1 font-tabular text-2xl font-bold text-[var(--status-warning-fg)]">
+                      ${data.creditosResumen.totalPorCobrarUsd.toFixed(2)}
+                    </p>
+                    <p className="mt-1 font-tabular text-xs text-[var(--text-secondary)]">
+                      Morosos: {data.creditosResumen.clientesMorosos} | Bloq.:{" "}
+                      {data.creditosResumen.clientesBloqueados}
+                      {(data.creditosResumen.saldoSeparacionesUsd ?? 0) > 0
+                        ? ` · Saldo sep.: $${(data.creditosResumen.saldoSeparacionesUsd ?? 0).toFixed(2)}`
+                        : ""}
+                    </p>
+                  </CardContent>
+                </Card>
+              </div>
+            </section>
+          ) : null}
 
           {/* Bloque Inventario */}
           <section className="space-y-3" aria-labelledby="rep-inv-title">
@@ -409,53 +422,55 @@ export function ReportesClient({
             </div>
           </section>
 
-          {/* Desglose por Sede */}
-          <Card>
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <BarChart3
-                  className="h-4 w-4 text-[var(--brand-crimson)]"
-                  aria-hidden="true"
+          {/* Desglose por Sede (oculto para ALMACENERO) */}
+          {!esAlmacenero ? (
+            <Card>
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <BarChart3
+                    className="h-4 w-4 text-[var(--brand-crimson)]"
+                    aria-hidden="true"
+                  />
+                  <CardTitle className="text-base">
+                    Desglose de Ventas por Sede
+                  </CardTitle>
+                </div>
+                <CardDescription>
+                  Facturados (total) y separaciones (adelanto) agrupados por tienda o almacen. Excluye borradores, anulados y rechazados.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ResponsiveDataGrid
+                  data={data.ventasPorSede}
+                  columns={columnsSede}
+                  getRowId={(row) => row.almacen_id}
+                  empty={{
+                    title: "Sin movimientos comerciales en el periodo",
+                    description:
+                      "No hay pedidos registrados para el rango de fechas y sede seleccionados.",
+                  }}
+                  renderMobileCard={(row) => (
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold">{row.nombre}</p>
+                        <p className="font-tabular text-xs text-[var(--text-secondary)]">
+                          {row.pedidos} pedidos
+                        </p>
+                      </div>
+                      <div className="text-right font-tabular">
+                        <p className="text-sm font-bold">
+                          ${row.total_usd.toFixed(2)}
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          S/ {row.total_pen.toFixed(2)}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 />
-                <CardTitle className="text-base">
-                  Desglose de Ventas por Sede
-                </CardTitle>
-              </div>
-              <CardDescription>
-                Pedidos validos (excluye anulados y rechazados) agrupados por tienda o almacen.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ResponsiveDataGrid
-                data={data.ventasPorSede}
-                columns={columnsSede}
-                getRowId={(row) => row.almacen_id}
-                empty={{
-                  title: "Sin movimientos comerciales en el periodo",
-                  description:
-                    "No hay pedidos registrados para el rango de fechas y sede seleccionados.",
-                }}
-                renderMobileCard={(row) => (
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-semibold">{row.nombre}</p>
-                      <p className="font-tabular text-xs text-[var(--text-secondary)]">
-                        {row.pedidos} pedidos
-                      </p>
-                    </div>
-                    <div className="text-right font-tabular">
-                      <p className="text-sm font-bold">
-                        ${row.total_usd.toFixed(2)}
-                      </p>
-                      <p className="text-xs text-[var(--text-secondary)]">
-                        S/ {row.total_pen.toFixed(2)}
-                      </p>
-                    </div>
-                  </div>
-                )}
-              />
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+          ) : null}
         </>
       ) : null}
     </div>

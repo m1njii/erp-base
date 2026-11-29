@@ -12,15 +12,19 @@ import {
 import { UuidSchema } from "@/lib/validaciones/comunes";
 import {
   ActualizarCreditoClienteSchema,
+  ActualizarEstadoLetraSchema,
   CrearAgenciaRapidaSchema,
   CrearClienteRapidoSchema,
   GuardarReceptorRapidoSchema,
   RegistrarBitacoraSchema,
+  RegistrarPagoCobranzaSchema,
   type ActualizarCreditoClienteInput,
+  type ActualizarEstadoLetraInput,
   type CrearAgenciaRapidaInput,
   type CrearClienteRapidoInput,
   type GuardarReceptorRapidoInput,
   type RegistrarBitacoraInput,
+  type RegistrarPagoCobranzaInput,
 } from "@/lib/validaciones/clientes";
 import {
   exito,
@@ -50,6 +54,12 @@ export interface ClienteMaestroDTO {
   credito_disponible_usd: number;
   es_moroso: boolean;
   bloqueado_venta: boolean;
+  ultima_actualizacion_credito?: {
+    ocurrido_en: string;
+    accion: string;
+    motivo: string | null;
+    usuario_nombre: string | null;
+  } | null;
   direcciones: Array<{
     id: string;
     etiqueta: string;
@@ -165,6 +175,55 @@ export async function buscarClientesAction(
     mapConts.set(cid, arr);
   }
 
+  // Consultar ultima actualizacion crediticia por cliente (solo ADMIN/CAJA_CREDITOS/VENDEDOR)
+  const mapUltCred = new Map<
+    string,
+    NonNullable<ClienteMaestroDTO["ultima_actualizacion_credito"]>
+  >();
+  if (sesion.rol !== "ALMACENERO" && clienteIds.length > 0) {
+    const admin = obtenerClienteSupabaseAdmin();
+    const { data: audRows } = await admin
+      .from("auditoria_eventos")
+      .select("entidad_id, ocurrido_en, accion, motivo, usuario_id")
+      .eq("modulo", "CREDITOS")
+      .eq("entidad_tabla", "clientes")
+      .in("entidad_id", clienteIds)
+      .order("ocurrido_en", { ascending: false })
+      .limit(250);
+
+    const uids = Array.from(
+      new Set(
+        (audRows ?? [])
+          .map((r) => r.usuario_id as string | null)
+          .filter((u): u is string => Boolean(u))
+      )
+    );
+    const { data: users } =
+      uids.length > 0
+        ? await admin
+            .from("perfiles_usuario")
+            .select("id, nombres_completos")
+            .in("id", uids)
+        : { data: [] };
+    const mapUser = new Map(
+      (users ?? []).map((u) => [u.id as string, u.nombres_completos as string])
+    );
+
+    for (const r of audRows ?? []) {
+      const cid = r.entidad_id as string;
+      if (!mapUltCred.has(cid)) {
+        mapUltCred.set(cid, {
+          ocurrido_en: r.ocurrido_en as string,
+          accion: r.accion as string,
+          motivo: (r.motivo as string | null) ?? null,
+          usuario_nombre: r.usuario_id
+            ? mapUser.get(r.usuario_id as string) ?? null
+            : null,
+        });
+      }
+    }
+  }
+
   const resultado: ClienteMaestroDTO[] = lista.map((c) => {
     const linea = Number(c.linea_credito_usd ?? 0);
     const deuda = Number(c.deuda_actual_usd ?? 0);
@@ -191,6 +250,7 @@ export async function buscarClientesAction(
       credito_disponible_usd: Math.max(0, Number((linea - deuda).toFixed(2))),
       es_moroso: Boolean(c.es_moroso),
       bloqueado_venta: Boolean(c.bloqueado_venta),
+      ultima_actualizacion_credito: mapUltCred.get(c.id as string) ?? null,
       direcciones: mapDirs.get(c.id as string) ?? [],
       contactos: mapConts.get(c.id as string) ?? [],
     };
@@ -812,5 +872,341 @@ export async function registrarBitacoraAction(
   return exito({
     id: data.id as string,
     creadoEn: data.creado_en as string,
+  });
+}
+
+export interface HistorialCreditoCambioDTO {
+  id: string;
+  ocurrido_en: string;
+  accion: string;
+  motivo: string | null;
+  usuario_nombre: string | null;
+  rol_ejecutor: string | null;
+  estado_anterior: Record<string, unknown> | null;
+  estado_nuevo: Record<string, unknown> | null;
+}
+
+export async function listarHistorialCreditoClienteAction(
+  clienteId: string
+): Promise<Resultado<HistorialCreditoCambioDTO[]>> {
+  const validId = UuidSchema.safeParse(clienteId);
+  if (!validId.success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario: "Identificador de cliente invalido.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN", "CAJA_CREDITOS", "VENDEDOR"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const admin = obtenerClienteSupabaseAdmin();
+  const { data: rows, error } = await admin
+    .from("auditoria_eventos")
+    .select(
+      "id, ocurrido_en, accion, motivo, usuario_id, rol_ejecutor, estado_anterior, estado_nuevo"
+    )
+    .eq("modulo", "CREDITOS")
+    .eq("entidad_tabla", "clientes")
+    .eq("entidad_id", validId.data)
+    .order("ocurrido_en", { ascending: false })
+    .limit(10);
+
+  if (error) return fallo(mapearErrorPostgres(error));
+
+  const uids = Array.from(
+    new Set(
+      (rows ?? [])
+        .map((r) => r.usuario_id as string | null)
+        .filter((u): u is string => Boolean(u))
+    )
+  );
+  const { data: users } =
+    uids.length > 0
+      ? await admin
+          .from("perfiles_usuario")
+          .select("id, nombres_completos")
+          .in("id", uids)
+      : { data: [] };
+  const mapUsers = new Map(
+    (users ?? []).map((u) => [u.id as string, u.nombres_completos as string])
+  );
+
+  const historial: HistorialCreditoCambioDTO[] = (rows ?? []).map((r) => ({
+    id: r.id as string,
+    ocurrido_en: r.ocurrido_en as string,
+    accion: r.accion as string,
+    motivo: (r.motivo as string | null) ?? null,
+    usuario_nombre: r.usuario_id
+      ? mapUsers.get(r.usuario_id as string) ?? null
+      : null,
+    rol_ejecutor: (r.rol_ejecutor as string | null) ?? null,
+    estado_anterior: (r.estado_anterior as Record<string, unknown> | null) ?? null,
+    estado_nuevo: (r.estado_nuevo as Record<string, unknown> | null) ?? null,
+  }));
+
+  return exito(asegurarSinClavesSensibles(sesionRes.datos.rol, historial));
+}
+
+export interface ComprobantePendienteCobranzaDTO {
+  id: string;
+  almacen_id: string;
+  cliente_id: string;
+  cliente_razon_social: string;
+  cliente_documento: string;
+  tipo: string;
+  numero_formateado: string;
+  fecha_emision: string;
+  fecha_vencimiento: string;
+  moneda: "USD" | "PEN";
+  tc_tienda: number;
+  total_usd: number;
+  total_pen: number;
+  saldo_pendiente_usd: number;
+}
+
+export interface PagoCobranzaDTO {
+  id: string;
+  cliente_id: string;
+  cliente_razon_social: string;
+  comprobante_id: string;
+  comprobante_numero: string;
+  fecha_pago: string;
+  metodo_pago: string;
+  moneda: "USD" | "PEN";
+  monto_original: number;
+  tc_aplicado: number;
+  monto_usd_equivalente: number;
+  numero_operacion: string | null;
+  numero_letra: string | null;
+  fecha_vencimiento_letra: string | null;
+  estado_letra: string | null;
+  observacion: string | null;
+  registrado_por_nombre: string | null;
+}
+
+export async function listarCobranzasPendientesAction(
+  clienteId?: string
+): Promise<
+  Resultado<{
+    comprobantesPendientes: ComprobantePendienteCobranzaDTO[];
+    pagosRecientes: PagoCobranzaDTO[];
+  }>
+> {
+  if (clienteId && !UuidSchema.safeParse(clienteId).success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario: "Cliente invalido.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN", "CAJA_CREDITOS", "VENDEDOR"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const sesion = sesionRes.datos;
+  const supabase = await crearClienteSupabaseServer();
+  const admin = obtenerClienteSupabaseAdmin();
+
+  let qComps = admin
+    .from("comprobantes")
+    .select(
+      "id, almacen_id, cliente_id, tipo, numero_formateado, fecha_emision, fecha_vencimiento, moneda, tc_tienda, total_usd, total_pen, saldo_pendiente_usd, estado_tributario"
+    )
+    .gt("saldo_pendiente_usd", 0)
+    .not("estado_tributario", "in", "(ANULADO,RECHAZADO)")
+    .order("fecha_vencimiento", { ascending: true })
+    .limit(120);
+
+  let qPagos = supabase
+    .from("pagos_cobranzas")
+    .select(
+      "id, cliente_id, comprobante_id, fecha_pago, metodo_pago, moneda, monto_original, tc_aplicado, monto_usd_equivalente, numero_operacion, numero_letra, fecha_vencimiento_letra, estado_letra, observacion, registrado_por"
+    )
+    .order("fecha_pago", { ascending: false })
+    .limit(80);
+
+  if (clienteId) {
+    qComps = qComps.eq("cliente_id", clienteId);
+    qPagos = qPagos.eq("cliente_id", clienteId);
+  }
+
+  const [compsRes, pagosRes] = await Promise.all([qComps, qPagos]);
+  if (compsRes.error) return fallo(mapearErrorPostgres(compsRes.error));
+  if (pagosRes.error) return fallo(mapearErrorPostgres(pagosRes.error));
+
+  const cliIds = Array.from(
+    new Set([
+      ...(compsRes.data ?? []).map((c) => c.cliente_id as string),
+      ...(pagosRes.data ?? []).map((p) => p.cliente_id as string),
+    ])
+  );
+  const compIdsPagos = Array.from(
+    new Set((pagosRes.data ?? []).map((p) => p.comprobante_id as string))
+  );
+  const regIds = Array.from(
+    new Set((pagosRes.data ?? []).map((p) => p.registrado_por as string))
+  );
+
+  const [clisRes, compsInfoRes, usersRes] = await Promise.all([
+    cliIds.length > 0
+      ? admin
+          .from("clientes")
+          .select("id, razon_social, numero_documento")
+          .in("id", cliIds)
+      : Promise.resolve({ data: [], error: null }),
+    compIdsPagos.length > 0
+      ? admin
+          .from("comprobantes")
+          .select("id, numero_formateado")
+          .in("id", compIdsPagos)
+      : Promise.resolve({ data: [], error: null }),
+    regIds.length > 0
+      ? admin
+          .from("perfiles_usuario")
+          .select("id, nombres_completos")
+          .in("id", regIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+
+  const mapCli = new Map(
+    (clisRes.data ?? []).map((c) => [
+      c.id as string,
+      {
+        razon_social: c.razon_social as string,
+        numero_documento: c.numero_documento as string,
+      },
+    ])
+  );
+  const mapCompNum = new Map(
+    (compsInfoRes.data ?? []).map((c) => [
+      c.id as string,
+      c.numero_formateado as string,
+    ])
+  );
+  const mapUsers = new Map(
+    (usersRes.data ?? []).map((u) => [
+      u.id as string,
+      u.nombres_completos as string,
+    ])
+  );
+
+  const payload = asegurarSinClavesSensibles(sesion.rol, {
+    comprobantesPendientes: (compsRes.data ?? []).map((c) => {
+      const cli = mapCli.get(c.cliente_id as string);
+      return {
+        id: c.id as string,
+        almacen_id: c.almacen_id as string,
+        cliente_id: c.cliente_id as string,
+        cliente_razon_social: cli?.razon_social ?? "-",
+        cliente_documento: cli?.numero_documento ?? "-",
+        tipo: c.tipo as string,
+        numero_formateado: c.numero_formateado as string,
+        fecha_emision: c.fecha_emision as string,
+        fecha_vencimiento: c.fecha_vencimiento as string,
+        moneda: (c.moneda as "USD" | "PEN") ?? "USD",
+        tc_tienda: Number(c.tc_tienda ?? 3.52),
+        total_usd: Number(c.total_usd ?? 0),
+        total_pen: Number(c.total_pen ?? 0),
+        saldo_pendiente_usd: Number(c.saldo_pendiente_usd ?? 0),
+      };
+    }),
+    pagosRecientes: (pagosRes.data ?? []).map((p) => {
+      const cli = mapCli.get(p.cliente_id as string);
+      return {
+        id: p.id as string,
+        cliente_id: p.cliente_id as string,
+        cliente_razon_social: cli?.razon_social ?? "-",
+        comprobante_id: p.comprobante_id as string,
+        comprobante_numero: mapCompNum.get(p.comprobante_id as string) ?? "-",
+        fecha_pago: p.fecha_pago as string,
+        metodo_pago: p.metodo_pago as string,
+        moneda: (p.moneda as "USD" | "PEN") ?? "USD",
+        monto_original: Number(p.monto_original ?? 0),
+        tc_aplicado: Number(p.tc_aplicado ?? 1),
+        monto_usd_equivalente: Number(p.monto_usd_equivalente ?? 0),
+        numero_operacion: (p.numero_operacion as string | null) ?? null,
+        numero_letra: (p.numero_letra as string | null) ?? null,
+        fecha_vencimiento_letra:
+          (p.fecha_vencimiento_letra as string | null) ?? null,
+        estado_letra: (p.estado_letra as string | null) ?? null,
+        observacion: (p.observacion as string | null) ?? null,
+        registrado_por_nombre:
+          mapUsers.get(p.registrado_por as string) ?? null,
+      };
+    }),
+  });
+
+  return exito(payload);
+}
+
+export async function registrarPagoCobranzaAction(
+  input: RegistrarPagoCobranzaInput
+): Promise<Resultado<Record<string, unknown>>> {
+  const validacion = RegistrarPagoCobranzaSchema.safeParse(input);
+  if (!validacion.success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario:
+        validacion.error.issues[0]?.message ?? "Datos de pago invalidos.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN", "CAJA_CREDITOS"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const d = validacion.data;
+  const supabase = await crearClienteSupabaseServer();
+  const { data, error } = await supabase.rpc("rpc_registrar_pago_cobranza", {
+    p_comprobante_id: d.comprobanteId,
+    p_metodo_pago: d.metodoPago,
+    p_moneda: d.moneda,
+    p_monto: d.monto,
+    p_numero_operacion: d.numeroOperacion ?? null,
+    p_numero_letra: d.numeroLetra ?? null,
+    p_fecha_vencimiento_letra: d.fechaVencimientoLetra ?? null,
+    p_estado_letra: d.estadoLetra ?? null,
+    p_observacion: d.observacion ?? null,
+  });
+
+  if (error) return fallo(mapearErrorPostgres(error));
+
+  invalidarMaestrosPedidoCache();
+  return exito((data ?? {}) as Record<string, unknown>);
+}
+
+export async function actualizarEstadoLetraAction(
+  input: ActualizarEstadoLetraInput
+): Promise<Resultado<{ pago_id: string; estado_letra: string }>> {
+  const validacion = ActualizarEstadoLetraSchema.safeParse(input);
+  if (!validacion.success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario:
+        validacion.error.issues[0]?.message ??
+        "Datos de actualizacion de letra invalidos.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN", "CAJA_CREDITOS"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const d = validacion.data;
+  const supabase = await crearClienteSupabaseServer();
+  const { data, error } = await supabase.rpc("rpc_actualizar_estado_letra", {
+    p_pago_id: d.pagoId,
+    p_estado_letra: d.estadoLetra,
+    p_observacion: d.observacion ?? null,
+  });
+
+  if (error) return fallo(mapearErrorPostgres(error));
+
+  const row = (data ?? {}) as Record<string, unknown>;
+  return exito({
+    pago_id: String(row.pago_id ?? d.pagoId),
+    estado_letra: String(row.estado_letra ?? d.estadoLetra),
   });
 }

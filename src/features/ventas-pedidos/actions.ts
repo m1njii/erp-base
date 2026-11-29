@@ -2,8 +2,10 @@
 
 import { z } from "zod";
 import { crearClienteSupabaseServer } from "@/server/db/supabase-server";
+import { obtenerClienteSupabaseAdmin } from "@/server/db/supabase-admin";
 import { requerirSesion } from "@/server/security/sesion-actual";
 import { invalidarConteoPortalPendientes } from "@/server/cache/contexto-operativo-cache";
+import { obtenerConfiguracionOperativaAction } from "@/features/configuracion-operativa/actions";
 import {
   asegurarSinClavesSensibles,
   ComprobanteDTOSchema,
@@ -150,6 +152,13 @@ export async function listarBandejaVentasAction(
   const almacenFiltroId =
     f.almacenId !== undefined ? f.almacenId : sesion.almacenActivoId;
 
+  const configRes = await obtenerConfiguracionOperativaAction(
+    sesion.perfil.empresa_defecto_id ?? undefined
+  );
+  const habilitarBorradores = configRes.ok
+    ? configRes.datos.habilitar_borradores_ventas
+    : false;
+
   let cursorDecodificado: { fecha_emision: string; id: string } | null = null;
   if (f.cursor) {
     cursorDecodificado = decodificarCursor(f.cursor);
@@ -199,6 +208,9 @@ export async function listarBandejaVentasAction(
       : Promise.resolve({ data: [], error: null }),
     (() => {
       let qEst = supabase.from("v_pedidos_operativos").select("estado");
+      if (!habilitarBorradores) {
+        qEst = qEst.neq("estado", "BORRADOR");
+      }
       if (almacenFiltroId) {
         qEst = qEst.eq("almacen_id", almacenFiltroId);
       }
@@ -255,6 +267,19 @@ export async function listarBandejaVentasAction(
     );
   }
 
+  if (!habilitarBorradores && f.estado === "BORRADOR") {
+    return exito(
+      {
+        pedidos: [],
+        cursorSiguiente: null,
+        correlativosTienda,
+        resumenEstado,
+        almacenFiltroId: almacenFiltroId ?? null,
+      },
+      { latenciaMs: Date.now() - inicioMs, cursorSiguiente: null }
+    );
+  }
+
   let query = supabase
     .from("v_pedidos_operativos")
     .select("*")
@@ -262,6 +287,9 @@ export async function listarBandejaVentasAction(
     .order("id", { ascending: false })
     .limit(f.limit + 1);
 
+  if (!habilitarBorradores) {
+    query = query.neq("estado", "BORRADOR");
+  }
   if (almacenFiltroId) {
     query = query.eq("almacen_id", almacenFiltroId);
   }
@@ -401,6 +429,17 @@ export async function listarBandejaVentasAction(
   });
 }
 
+export interface PedidoAprobacionDTO {
+  id: string;
+  usuario_id: string;
+  usuario_nombre: string;
+  rol_aprobador: string;
+  es_aprobacion_directa: boolean;
+  autorizo_excepcion: boolean;
+  motivo: string | null;
+  creado_en: string;
+}
+
 export interface PedidoDetalleDTO {
   pedido: PedidoSegunRolDTO;
   items: Array<{
@@ -412,10 +451,11 @@ export interface PedidoDetalleDTO {
       marca: string;
       modelo: string | null;
       medida_busqueda: string | null;
-      aro: string | null;
+      atributo_primario: string | null;
       unidad_medida_sunat: string;
       peso_kg: number;
     } | null;
+    stockDisponibleTienda: number;
     zonasAsignadas: Array<{
       id: string;
       zona_id: string;
@@ -432,6 +472,8 @@ export interface PedidoDetalleDTO {
       cantidad_disponible: number;
     }>;
   }>;
+  aprobaciones: PedidoAprobacionDTO[];
+  aprobacionesRequeridas: number;
   cliente: {
     id: string;
     tipo_documento: string;
@@ -588,12 +630,19 @@ export async function obtenerPedidoDetalleAction(
     new Set(itemsRaw.map((i) => i.producto_id as string))
   );
 
-  const [productosRes, itemZonasRes, stockZonasRes] = await Promise.all([
+  const [
+    productosRes,
+    itemZonasRes,
+    stockZonasRes,
+    stockAlmacenRes,
+    aprobacionesRes,
+    configRes,
+  ] = await Promise.all([
     productoIds.length > 0
       ? supabase
           .from("productos")
           .select(
-            "id, codigo, descripcion, marca, modelo, medida_busqueda, aro, unidad_medida_sunat, peso_kg"
+            "id, codigo, descripcion, marca, modelo, medida_busqueda, atributo_primario, unidad_medida_sunat, peso_kg"
           )
           .in("id", productoIds)
       : Promise.resolve({ data: [], error: null }),
@@ -614,7 +663,29 @@ export async function obtenerPedidoDetalleAction(
           .eq("almacen_id", pedidoDto.almacen_id)
           .in("producto_id", productoIds)
       : Promise.resolve({ data: [], error: null }),
+    productoIds.length > 0
+      ? supabase
+          .from("v_stock_comercial")
+          .select("producto_id, stock_disponible")
+          .eq("almacen_id", pedidoDto.almacen_id)
+          .in("producto_id", productoIds)
+      : Promise.resolve({ data: [], error: null }),
+    supabase
+      .from("pedido_aprobaciones")
+      .select(
+        "id, usuario_id, usuario_nombre, rol_aprobador, es_aprobacion_directa, autorizo_excepcion, motivo, creado_en"
+      )
+      .eq("pedido_id", pedidoDto.id)
+      .order("creado_en", { ascending: true }),
+    obtenerConfiguracionOperativaAction(pedidoDto.empresa_id),
   ]);
+
+  const mapStockAlmacen = new Map<string, number>(
+    (stockAlmacenRes.data ?? []).map((s) => [
+      s.producto_id as string,
+      Number(s.stock_disponible ?? 0),
+    ])
+  );
 
   const mapProductos = new Map(
     (productosRes.data ?? []).map((p) => [
@@ -626,7 +697,7 @@ export async function obtenerPedidoDetalleAction(
         marca: p.marca as string,
         modelo: (p.modelo as string | null) ?? null,
         medida_busqueda: (p.medida_busqueda as string | null) ?? null,
-        aro: (p.aro as string | null) ?? null,
+        atributo_primario: (p.atributo_primario as string | null) ?? null,
         unidad_medida_sunat: p.unidad_medida_sunat as string,
         peso_kg: Number(p.peso_kg ?? 0),
       },
@@ -682,11 +753,20 @@ export async function obtenerPedidoDetalleAction(
 
   const items = itemsRaw.map((rawItem) => {
     const itemDto = sanitizarPedidoItemPorRol(sesion.rol, rawItem);
+    const zonasItem = mapStockZonas.get(itemDto.producto_id) ?? [];
+    const stockBase =
+      mapStockAlmacen.get(itemDto.producto_id) ??
+      zonasItem.reduce((acc, z) => acc + Number(z.cantidad_disponible ?? 0), 0);
+    const stockDisponibleTienda =
+      pedidoDto.estado === "SEPARADO"
+        ? stockBase + Number(itemDto.cantidad)
+        : stockBase;
     return {
       item: itemDto,
       producto: mapProductos.get(itemDto.producto_id) ?? null,
+      stockDisponibleTienda,
       zonasAsignadas: mapItemZonas.get(itemDto.id) ?? [],
-      stockZonasDisponibles: mapStockZonas.get(itemDto.producto_id) ?? [],
+      stockZonasDisponibles: zonasItem,
     };
   });
 
@@ -727,9 +807,28 @@ export async function obtenerPedidoDetalleAction(
       }
     : null;
 
+  const aprobaciones: PedidoAprobacionDTO[] = (aprobacionesRes.data ?? []).map(
+    (a) => ({
+      id: a.id as string,
+      usuario_id: a.usuario_id as string,
+      usuario_nombre: a.usuario_nombre as string,
+      rol_aprobador: a.rol_aprobador as string,
+      es_aprobacion_directa: Boolean(a.es_aprobacion_directa),
+      autorizo_excepcion: Boolean(a.autorizo_excepcion),
+      motivo: (a.motivo as string | null) ?? null,
+      creado_en: a.creado_en as string,
+    })
+  );
+
+  const aprobacionesRequeridas = configRes.ok
+    ? configRes.datos.aprobaciones_requeridas_pedido
+    : 1;
+
   const detalle: PedidoDetalleDTO = {
     pedido: pedidoDto,
     items,
+    aprobaciones,
+    aprobacionesRequeridas,
     cliente,
     agencia: agenciaRes.data
       ? {
@@ -782,6 +881,35 @@ export async function guardarPedidoAction(
 
   const sesion = sesionRes.datos;
   const d = validacion.data;
+
+  const configRes = await obtenerConfiguracionOperativaAction(
+    d.cabecera.empresaId
+  );
+  if (configRes.ok) {
+    if (
+      d.accion === "GUARDAR_BORRADOR" &&
+      !configRes.datos.habilitar_borradores_ventas
+    ) {
+      return fallo({
+        codigo: "NO_AUTORIZADO",
+        mensajeUsuario:
+          "La creacion de borradores en ventas esta desactivada en Configuracion.",
+        reintentable: false,
+      });
+    }
+    if (
+      d.cabecera.esExportacionFob &&
+      !configRes.datos.habilitar_exportacion_fob
+    ) {
+      return fallo({
+        codigo: "NO_AUTORIZADO",
+        mensajeUsuario:
+          "La exportacion FOB esta desactivada en Configuracion.",
+        reintentable: false,
+      });
+    }
+  }
+
   const supabase = await crearClienteSupabaseServer();
 
   const pCabecera = {
@@ -831,13 +959,32 @@ export async function guardarPedidoAction(
     return fallo(mapearErrorPostgres(errRpc));
   }
 
-  const pedidoOutId = (rpcRes as { pedido_id?: string } | null)?.pedido_id;
+  const resMeta = rpcRes as {
+    pedido_id?: string;
+    total_usd?: number;
+  } | null;
+  const pedidoOutId = resMeta?.pedido_id;
   if (!pedidoOutId) {
     return fallo({
       codigo: "ERROR_INTERNO",
       mensajeUsuario: "No se pudo recuperar el pedido guardado.",
       reintentable: false,
     });
+  }
+
+  const totalRpcUsd = Number(resMeta?.total_usd ?? 0);
+  const adelantoClamped =
+    d.accion === "GENERAR_SEPARACION"
+      ? Number(
+          Math.min(totalRpcUsd, Math.max(0, d.cabecera.adelantoUsd ?? 0)).toFixed(2)
+        )
+      : 0;
+
+  if (d.accion === "GENERAR_SEPARACION" || adelantoClamped > 0) {
+    await obtenerClienteSupabaseAdmin()
+      .from("pedidos")
+      .update({ adelanto_usd: adelantoClamped })
+      .eq("id", pedidoOutId);
   }
 
   const { data: pedidoRow, error: errFetch } = await supabase
@@ -857,7 +1004,14 @@ export async function guardarPedidoAction(
 
 export async function aprobarPedidoAction(
   input: AprobarPedidoInput
-): Promise<Resultado<PedidoSegunRolDTO>> {
+): Promise<
+  Resultado<{
+    pedido: PedidoSegunRolDTO;
+    aprobacionesActuales: number;
+    aprobacionesRequeridas: number;
+    confirmacionInmediata: boolean;
+  }>
+> {
   const validacion = AprobarPedidoSchema.safeParse(input);
   if (!validacion.success) {
     return fallo({
@@ -868,18 +1022,25 @@ export async function aprobarPedidoAction(
     });
   }
 
-  const sesionRes = await requerirSesion(["ADMIN", "CAJA_CREDITOS"]);
+  const sesionRes = await requerirSesion([
+    "ADMIN",
+    "CAJA_CREDITOS",
+    "VENDEDOR",
+  ]);
   if (!sesionRes.ok) return sesionRes;
 
   const sesion = sesionRes.datos;
   const d = validacion.data;
   const supabase = await crearClienteSupabaseServer();
 
-  const { error: errRpc } = await supabase.rpc("rpc_aprobar_pedido", {
-    p_pedido_id: d.pedidoId,
-    p_autorizar_excepcion: d.autorizarExcepcion,
-    p_motivo_autorizacion: d.motivo ?? null,
-  });
+  const { data: rpcData, error: errRpc } = await supabase.rpc(
+    "rpc_aprobar_pedido",
+    {
+      p_pedido_id: d.pedidoId,
+      p_autorizar_excepcion: d.autorizarExcepcion,
+      p_motivo_autorizacion: d.motivo ?? null,
+    }
+  );
 
   if (errRpc) {
     return fallo(mapearErrorPostgres(errRpc));
@@ -897,5 +1058,15 @@ export async function aprobarPedidoAction(
 
   await invalidarConteoPortalPendientes();
   const dto = sanitizarPedidoPorRol(sesion.rol, pedidoRow);
-  return exito(asegurarSinClavesSensibles(sesion.rol, dto));
+  const rpcObj = (rpcData ?? {}) as {
+    aprobaciones_actuales?: number;
+    aprobaciones_requeridas?: number;
+    confirmacion_inmediata?: boolean;
+  };
+  return exito({
+    pedido: asegurarSinClavesSensibles(sesion.rol, dto),
+    aprobacionesActuales: Number(rpcObj.aprobaciones_actuales ?? 1),
+    aprobacionesRequeridas: Number(rpcObj.aprobaciones_requeridas ?? 1),
+    confirmacionInmediata: Boolean(rpcObj.confirmacion_inmediata),
+  });
 }

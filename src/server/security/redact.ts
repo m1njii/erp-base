@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { RolSistemaSchema } from "@/lib/validaciones/comunes";
+import { ConfiguracionOperativaDTOSchema } from "@/lib/validaciones/configuracion-operativa";
 
 export type RolSistema = z.infer<typeof RolSistemaSchema>;
 
@@ -110,6 +111,7 @@ export const ContextoOperativoDTOSchema = z
         .strip()
     ),
     pedidosPortalPendientesCount: z.coerce.number().int().min(0).default(0),
+    configuracionOperativa: ConfiguracionOperativaDTOSchema,
   })
   .strip();
 
@@ -142,6 +144,7 @@ const PedidoBaseSchema = z.object({
   subtotal_pen: z.coerce.number(),
   igv_pen: z.coerce.number(),
   total_pen: z.coerce.number(),
+  adelanto_usd: z.coerce.number().optional().default(0),
   punto_entrega_direccion: z.string().nullable(),
   punto_entrega_ubigeo: z.string().nullable(),
 });
@@ -286,9 +289,15 @@ export const ImportacionAdminDTOSchema = z
     fecha_embarque: z.string().nullable(),
     fecha_arribo_estimada: z.string(),
     estado: z.string(),
-    certificado_produce_nro: z.string().nullable(),
-    certificado_e4_nro: z.string().nullable(),
-    url_pdf_produce: z.string().nullable(),
+    certificado_homologacion_nro: z.string().nullable(),
+    certificado_tecnico_nro: z.string().nullable(),
+    url_pdf_homologacion: z.string().nullable(),
+    marca: z.string().nullable().optional(),
+    pais_origen: z.string().nullable().optional(),
+    codigo_importacion: z.string().nullable().optional(),
+    numero_contenedor: z.string().nullable().optional(),
+    codigo_folder_sunat: z.string().nullable().optional(),
+    color_contenedor: z.string().nullable().optional(),
     items_viajando: z.array(z.record(z.unknown())),
     costos_importacion_privado: z.record(z.unknown()),
   })
@@ -303,9 +312,15 @@ export const ImportacionComercialDTOSchema = z
     fecha_embarque: z.string().nullable(),
     fecha_arribo_estimada: z.string(),
     estado: z.string(),
-    certificado_produce_nro: z.string().nullable(),
-    certificado_e4_nro: z.string().nullable(),
-    url_pdf_produce: z.string().nullable(),
+    certificado_homologacion_nro: z.string().nullable(),
+    certificado_tecnico_nro: z.string().nullable(),
+    url_pdf_homologacion: z.string().nullable(),
+    marca: z.string().nullable().optional(),
+    pais_origen: z.string().nullable().optional(),
+    codigo_importacion: z.string().nullable().optional(),
+    numero_contenedor: z.string().nullable().optional(),
+    codigo_folder_sunat: z.string().nullable().optional(),
+    color_contenedor: z.string().nullable().optional(),
     items_viajando: z.array(z.record(z.unknown())),
   })
   .strip();
@@ -491,6 +506,10 @@ export const GuiaRemisionDTOSchema = z
     estado_tributario: z.string(),
     url_pdf: z.string().nullable(),
     url_xml: z.string().nullable(),
+    url_foto_guia: z.string().nullable().optional(),
+    url_foto_ticket: z.string().nullable().optional(),
+    evidencia_subida_en: z.string().nullable().optional(),
+    evidencia_subida_por: z.string().uuid().nullable().optional(),
     emitido_por: z.string().uuid(),
   })
   .strip();

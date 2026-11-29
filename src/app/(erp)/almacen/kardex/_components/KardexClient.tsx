@@ -38,6 +38,8 @@ const TIPOS_MOVIMIENTO_KARDEX = [
   { value: "INGRESO_AJUSTE", label: "Ingreso por Ajuste" },
   { value: "INGRESO_DEVOLUCION_NC", label: "Ingreso por Devolucion (NC)" },
   { value: "SALIDA_VENTA", label: "Salida por Venta" },
+  { value: "SALIDA_SEPARACION", label: "Salida por Separacion" },
+  { value: "INGRESO_LIBERACION_SEPARACION", label: "Ingreso por Liberacion / Cierre Sep." },
   { value: "SALIDA_TRASLADO", label: "Salida por Traslado" },
   { value: "SALIDA_AJUSTE", label: "Salida por Ajuste" },
   { value: "REVERSION_ANULACION", label: "Reversion por Anulacion" },
@@ -214,7 +216,7 @@ export function KardexClient({
   const columns: ColumnDef<KardexFilaTabla, unknown>[] = [
     {
       accessorKey: "saldoInicial",
-      header: "Saldo Inicial",
+      header: "Cant. Inicial",
       cell: ({ row }) => (
         <span className="font-tabular font-semibold text-[var(--text-secondary)]">
           {row.original.saldoInicial}
@@ -224,7 +226,7 @@ export function KardexClient({
     {
       id: "correlativo",
       accessorFn: (row) => row.movimiento.correlativo_kardex,
-      header: "Correlativo",
+      header: "Nro. Mov.",
       cell: ({ row }) => (
         <span className="font-tabular font-bold text-[var(--text-primary)]">
           #{row.original.movimiento.correlativo_kardex}
@@ -557,7 +559,7 @@ export function KardexClient({
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="font-tabular text-xs font-bold text-[var(--text-primary)]">
-                      Correlativo #{row.movimiento.correlativo_kardex}
+                      Nro. Mov. #{row.movimiento.correlativo_kardex}
                     </p>
                     <p className="text-xs text-[var(--text-secondary)]">
                       {formatearFechaHoraLima(row.movimiento.fecha_movimiento)}
@@ -582,7 +584,7 @@ export function KardexClient({
                 <div className="grid grid-cols-4 gap-2 rounded-[var(--radius-control)] bg-[var(--bg-muted)] p-2.5 text-center font-tabular text-xs">
                   <div>
                     <span className="block text-[10px] text-[var(--text-secondary)]">
-                      S. Inicial
+                      Cant. Inicial
                     </span>
                     <span className="font-semibold">{row.saldoInicial}</span>
                   </div>

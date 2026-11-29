@@ -94,7 +94,7 @@ export interface ViajandoProductoDTO {
   fecha_arribo_estimada: string;
   estado: string;
   cantidad: number;
-  certificado_produce_nro: string | null;
+  certificado_homologacion_nro: string | null;
 }
 
 export interface ProductoStockGlobalDTO {
@@ -105,9 +105,9 @@ export interface ProductoStockGlobalDTO {
   marca: string;
   modelo: string | null;
   medida_busqueda: string | null;
-  aro: string | null;
-  ancho: string | null;
-  perfil: string | null;
+  atributo_primario: string | null;
+  atributo_secundario: string | null;
+  atributo_terciario: string | null;
   aplicacion: string | null;
   peso_kg: number;
   cubicaje: number;
@@ -181,7 +181,7 @@ export async function buscarStockGlobalAction(
   let prodQuery = supabase
     .from("productos")
     .select(
-      "id, codigo, codigo_proveedor, descripcion, marca, modelo, medida_busqueda, aro, ancho, perfil, aplicacion, peso_kg, cubicaje, categoria_id, especificaciones, url_foto, url_ficha_tecnica, urls_video, categorias(id, codigo, nombre, esquema_atributos)"
+      "id, codigo, codigo_proveedor, descripcion, marca, modelo, medida_busqueda, atributo_primario, atributo_secundario, atributo_terciario, aplicacion, peso_kg, cubicaje, categoria_id, especificaciones, url_foto, url_ficha_tecnica, urls_video, categorias(id, codigo, nombre, esquema_atributos)"
     )
     .eq("activo", true)
     .order("codigo", { ascending: true })
@@ -195,7 +195,7 @@ export async function buscarStockGlobalAction(
       `marca.ilike.%${termino}%`,
       `modelo.ilike.%${termino}%`,
       `medida_busqueda.ilike.%${termino}%`,
-      `aro.ilike.%${termino}%`,
+      `atributo_primario.ilike.%${termino}%`,
       `aplicacion.ilike.%${termino}%`,
     ];
     if (compacto.length >= 3 && compacto !== termino.toUpperCase()) {
@@ -262,15 +262,15 @@ export async function buscarStockGlobalAction(
       ? obtenerClienteSupabaseAdmin()
           .from("importaciones_transito")
           .select(
-            "id, empresa_id, codigo_carpeta, proveedor_exterior, numero_invoice_ci, almacen_destino_id, fecha_embarque, fecha_arribo_estimada, estado, certificado_produce_nro, certificado_e4_nro, url_pdf_produce, items_viajando, costos_importacion_privado"
+            "id, empresa_id, codigo_carpeta, proveedor_exterior, numero_invoice_ci, almacen_destino_id, fecha_embarque, fecha_arribo_estimada, estado, certificado_homologacion_nro, certificado_tecnico_nro, url_pdf_homologacion, items_viajando, costos_importacion_privado"
           )
-          .in("estado", ["PROFORMA", "VIAJANDO", "ADUANA_PRODUCE"])
+          .in("estado", ["PROFORMA", "VIAJANDO", "EN_ADUANA"])
       : supabase
           .from("v_importaciones_comercial")
           .select(
-            "id, empresa_id, codigo_carpeta, almacen_destino_id, fecha_embarque, fecha_arribo_estimada, estado, certificado_produce_nro, certificado_e4_nro, url_pdf_produce, items_viajando"
+            "id, empresa_id, codigo_carpeta, almacen_destino_id, fecha_embarque, fecha_arribo_estimada, estado, certificado_homologacion_nro, certificado_tecnico_nro, url_pdf_homologacion, items_viajando"
           )
-          .in("estado", ["PROFORMA", "VIAJANDO", "ADUANA_PRODUCE"]);
+          .in("estado", ["PROFORMA", "VIAJANDO", "EN_ADUANA"]);
 
   const [stockRes, preciosRes, zonasRes, impRes] = await Promise.all([
     stockPromise,
@@ -370,7 +370,7 @@ export async function buscarStockGlobalAction(
         fecha_arribo_estimada: imp.fecha_arribo_estimada,
         estado: imp.estado,
         cantidad: Number(item.cantidad ?? 0),
-        certificado_produce_nro: imp.certificado_produce_nro,
+        certificado_homologacion_nro: imp.certificado_homologacion_nro,
       });
       viajandoPorProducto.set(pid, arr);
     }
@@ -422,9 +422,9 @@ export async function buscarStockGlobalAction(
       marca: p.marca as string,
       modelo: (p.modelo as string | null) ?? null,
       medida_busqueda: (p.medida_busqueda as string | null) ?? null,
-      aro: (p.aro as string | null) ?? null,
-      ancho: (p.ancho as string | null) ?? null,
-      perfil: (p.perfil as string | null) ?? null,
+      atributo_primario: (p.atributo_primario as string | null) ?? null,
+      atributo_secundario: (p.atributo_secundario as string | null) ?? null,
+      atributo_terciario: (p.atributo_terciario as string | null) ?? null,
       aplicacion: (p.aplicacion as string | null) ?? null,
       peso_kg: Number(p.peso_kg ?? 0),
       cubicaje: Number(p.cubicaje ?? 0),
@@ -468,9 +468,9 @@ export interface CatalogoProductoDetalleDTO {
   marca: string;
   modelo: string | null;
   medida_busqueda: string | null;
-  aro: string | null;
-  ancho: string | null;
-  perfil: string | null;
+  atributo_primario: string | null;
+  atributo_secundario: string | null;
+  atributo_terciario: string | null;
   aplicacion: string | null;
   unidad_medida_sunat: string;
   peso_kg: number;
@@ -575,7 +575,7 @@ export async function listarCatalogoProductosAction(
   let query = supabase
     .from("productos")
     .select(
-      "id, codigo, codigo_proveedor, codigo_sunat, categoria_id, descripcion, marca, modelo, medida_busqueda, aro, ancho, perfil, aplicacion, unidad_medida_sunat, peso_kg, cubicaje, moneda_origen, afecto_percepcion, perucompras, garantia_meses, voltaje_nominal, potencia_nominal, especificaciones, url_foto, url_ficha_tecnica, urls_video, publicado_portal, activo, creado_en, actualizado_en",
+      "id, codigo, codigo_proveedor, codigo_sunat, categoria_id, descripcion, marca, modelo, medida_busqueda, atributo_primario, atributo_secundario, atributo_terciario, aplicacion, unidad_medida_sunat, peso_kg, cubicaje, moneda_origen, afecto_percepcion, perucompras, garantia_meses, voltaje_nominal, potencia_nominal, especificaciones, url_foto, url_ficha_tecnica, urls_video, publicado_portal, activo, creado_en, actualizado_en",
       { count: "exact" }
     )
     .order("codigo", { ascending: true })
@@ -598,10 +598,24 @@ export async function listarCatalogoProductosAction(
       query = query.eq("categoria_id", catMatch.id);
     }
   }
-  if (f.aro) query = query.ilike("aro", `%${limpiarTokenFiltro(f.aro)}%`);
-  if (f.ancho) query = query.ilike("ancho", `%${limpiarTokenFiltro(f.ancho)}%`);
-  if (f.perfil)
-    query = query.ilike("perfil", `%${limpiarTokenFiltro(f.perfil)}%`);
+  if (f.atributoPrimario) {
+    query = query.ilike(
+      "atributo_primario",
+      `%${limpiarTokenFiltro(f.atributoPrimario)}%`
+    );
+  }
+  if (f.atributoSecundario) {
+    query = query.ilike(
+      "atributo_secundario",
+      `%${limpiarTokenFiltro(f.atributoSecundario)}%`
+    );
+  }
+  if (f.atributoTerciario) {
+    query = query.ilike(
+      "atributo_terciario",
+      `%${limpiarTokenFiltro(f.atributoTerciario)}%`
+    );
+  }
   if (f.marca) query = query.ilike("marca", `%${limpiarTokenFiltro(f.marca)}%`);
 
   if (f.q && f.q.trim().length > 0) {
@@ -701,9 +715,9 @@ export async function listarCatalogoProductosAction(
       marca: r.marca as string,
       modelo: (r.modelo as string | null) ?? null,
       medida_busqueda: (r.medida_busqueda as string | null) ?? null,
-      aro: (r.aro as string | null) ?? null,
-      ancho: (r.ancho as string | null) ?? null,
-      perfil: (r.perfil as string | null) ?? null,
+      atributo_primario: (r.atributo_primario as string | null) ?? null,
+      atributo_secundario: (r.atributo_secundario as string | null) ?? null,
+      atributo_terciario: (r.atributo_terciario as string | null) ?? null,
       aplicacion: (r.aplicacion as string | null) ?? null,
       unidad_medida_sunat: r.unidad_medida_sunat as string,
       peso_kg: Number(r.peso_kg ?? 0),
@@ -776,9 +790,9 @@ export async function guardarProductoAction(
       .from("productos")
       .update({
         medida_busqueda: d.medidaBusqueda ?? null,
-        aro: d.aro ?? null,
-        ancho: d.ancho ?? null,
-        perfil: d.perfil ?? null,
+        atributo_primario: d.atributoPrimario ?? null,
+        atributo_secundario: d.atributoSecundario ?? null,
+        atributo_terciario: d.atributoTerciario ?? null,
         aplicacion: d.aplicacion ?? null,
         peso_kg: d.pesoKg,
         cubicaje: d.cubicaje,
@@ -811,9 +825,9 @@ export async function guardarProductoAction(
       marca: d.marca.toUpperCase(),
       modelo: d.modelo ? d.modelo.toUpperCase() : null,
       medida_busqueda: d.medidaBusqueda ?? null,
-      aro: d.aro ?? null,
-      ancho: d.ancho ?? null,
-      perfil: d.perfil ?? null,
+      atributo_primario: d.atributoPrimario ?? null,
+      atributo_secundario: d.atributoSecundario ?? null,
+      atributo_terciario: d.atributoTerciario ?? null,
       aplicacion: d.aplicacion ?? null,
       unidad_medida_sunat: d.unidadMedidaSunat,
       peso_kg: d.pesoKg,
@@ -899,9 +913,9 @@ export async function guardarProductoAction(
         marca: d.marca.toUpperCase(),
         modelo: d.modelo ? d.modelo.toUpperCase() : null,
         medida_busqueda: d.medidaBusqueda ?? null,
-        aro: d.aro ?? null,
-        ancho: d.ancho ?? null,
-        perfil: d.perfil ?? null,
+        atributo_primario: d.atributoPrimario ?? null,
+        atributo_secundario: d.atributoSecundario ?? null,
+        atributo_terciario: d.atributoTerciario ?? null,
         aplicacion: d.aplicacion ?? null,
         unidad_medida_sunat: d.unidadMedidaSunat,
         peso_kg: d.pesoKg,

@@ -4,12 +4,15 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
+  Camera,
   CheckCircle2,
+  Eye,
   FileText,
   Printer,
   RotateCcw,
   Search,
   Truck,
+  Upload,
 } from "lucide-react";
 import {
   actualizarEstadoDespachoGuiaAction,
@@ -27,6 +30,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
@@ -92,6 +96,12 @@ const BADGE_ESTADO_DESPACHO: Record<string, BadgeVariant> = {
   ANULADO: "danger",
 };
 
+function formatearModalidadTransporte(modalidad: string): string {
+  return modalidad === "01"
+    ? "Transporte Publico (01)"
+    : "Transporte Privado (02)";
+}
+
 export function DespachosClient({
   contextoInicial,
   dataInicial,
@@ -114,6 +124,87 @@ export function DespachosClient({
   const [actualizandoId, setActualizandoId] = useState<string | null>(null);
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [mensajeOk, setMensajeOk] = useState<string | null>(null);
+
+  // Modal Evidencia Fotografica (Guia firmada + Ticket)
+  const [guiaEvidencia, setGuiaEvidencia] = useState<GuiaDespachoItem | null>(null);
+  const [archivoFotoGuia, setArchivoFotoGuia] = useState<File | null>(null);
+  const [archivoFotoTicket, setArchivoFotoTicket] = useState<File | null>(null);
+  const [subiendoEvidencia, setSubiendoEvidencia] = useState(false);
+  const [errorEvidencia, setErrorEvidencia] = useState<string | null>(null);
+
+  const abrirModalEvidencia = (item: GuiaDespachoItem) => {
+    setErrorEvidencia(null);
+    setArchivoFotoGuia(null);
+    setArchivoFotoTicket(null);
+    setGuiaEvidencia(item);
+  };
+
+  const subirEvidenciaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!guiaEvidencia) return;
+    if (!archivoFotoGuia && !archivoFotoTicket) {
+      setErrorEvidencia(
+        "Selecciona al menos la foto de la guia firmada o la foto del ticket."
+      );
+      return;
+    }
+
+    setErrorEvidencia(null);
+    setSubiendoEvidencia(true);
+    try {
+      const fd = new FormData();
+      fd.set("guiaId", guiaEvidencia.guia.id);
+      if (archivoFotoGuia) fd.set("fotoGuia", archivoFotoGuia);
+      if (archivoFotoTicket) fd.set("fotoTicket", archivoFotoTicket);
+
+      const resp = await fetch("/api/almacen/despachos/evidencia", {
+        method: "POST",
+        body: fd,
+      });
+      const json = (await resp.json()) as {
+        ok: boolean;
+        datos?: {
+          guiaId: string;
+          urlFotoGuia: string | null;
+          urlFotoTicket: string | null;
+          evidenciaSubidaEn: string;
+        };
+        error?: { mensajeUsuario?: string };
+      };
+
+      if (!resp.ok || !json.ok || !json.datos) {
+        setErrorEvidencia(
+          json.error?.mensajeUsuario ?? "No se pudo subir la evidencia."
+        );
+        return;
+      }
+
+      const actualizados = json.datos;
+      setGuiaEvidencia((prev) =>
+        prev
+          ? {
+              ...prev,
+              guia: {
+                ...prev.guia,
+                url_foto_guia: actualizados.urlFotoGuia,
+                url_foto_ticket: actualizados.urlFotoTicket,
+                evidencia_subida_en: actualizados.evidenciaSubidaEn,
+              },
+            }
+          : null
+      );
+      setArchivoFotoGuia(null);
+      setArchivoFotoTicket(null);
+      setMensajeOk(
+        `Evidencia fotografica guardada para guia ${guiaEvidencia.guia.serie}-${guiaEvidencia.guia.correlativo}.`
+      );
+      await queryClient.invalidateQueries({ queryKey: ["despachos-flota"] });
+    } catch {
+      setErrorEvidencia("Error de red al subir la evidencia fotografica.");
+    } finally {
+      setSubiendoEvidencia(false);
+    }
+  };
 
   const esInicial = almacenId === (contextoInicial.almacenActivo?.id ?? "");
 
@@ -235,20 +326,64 @@ export function DespachosClient({
     },
     {
       id: "flota",
-      header: "Transporte / Carga",
-      cell: ({ row }) => (
-        <div className="space-y-0.5 text-xs">
-          <p className="font-medium text-[var(--text-primary)]">
-            {row.original.choferConductor
-              ? `${row.original.choferConductor} (${row.original.choferPlaca ?? "-"})`
-              : row.original.agenciaRazonSocial ?? "Transporte por asignar"}
-          </p>
-          <p className="font-tabular text-[var(--text-secondary)]">
-            {row.original.guia.numero_bultos} bultos |{" "}
-            {row.original.guia.peso_bruto_total_kg.toFixed(2)} kg
-          </p>
-        </div>
-      ),
+      header: "Transporte / Modalidad / Evidencia",
+      cell: ({ row }) => {
+        const g = row.original.guia;
+        const fotosCount =
+          (g.url_foto_guia ? 1 : 0) + (g.url_foto_ticket ? 1 : 0);
+        return (
+          <div className="space-y-1 text-xs">
+            <Badge variant={g.modalidad_transporte === "01" ? "steel" : "neutral"}>
+              {formatearModalidadTransporte(g.modalidad_transporte)}
+            </Badge>
+            <p className="font-medium text-[var(--text-primary)]">
+              {row.original.choferConductor
+                ? `${row.original.choferConductor} (${row.original.choferPlaca ?? "-"})`
+                : row.original.agenciaRazonSocial ?? "Transporte por asignar"}
+            </p>
+            <p className="font-tabular text-[var(--text-secondary)]">
+              {g.numero_bultos} bultos |{" "}
+              {g.peso_bruto_total_kg.toFixed(2)} kg
+            </p>
+            {fotosCount > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                {g.url_foto_guia ? (
+                  <button
+                    type="button"
+                    onClick={() => abrirModalEvidencia(row.original)}
+                    className="inline-flex items-center gap-1 rounded border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--status-success-fg)] cursor-pointer"
+                  >
+                    <img
+                      src={g.url_foto_guia}
+                      alt={`Guia ${g.serie}-${g.correlativo}`}
+                      className="h-5 w-5 rounded object-cover"
+                    />
+                    <span>Guia OK</span>
+                  </button>
+                ) : null}
+                {g.url_foto_ticket ? (
+                  <button
+                    type="button"
+                    onClick={() => abrirModalEvidencia(row.original)}
+                    className="inline-flex items-center gap-1 rounded border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--status-success-fg)] cursor-pointer"
+                  >
+                    <img
+                      src={g.url_foto_ticket}
+                      alt={`Ticket ${g.serie}-${g.correlativo}`}
+                      className="h-5 w-5 rounded object-cover"
+                    />
+                    <span>Ticket OK</span>
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <span className="inline-block text-[11px] text-[var(--text-secondary)]">
+                Sin evidencia (0/2 fotos)
+              </span>
+            )}
+          </div>
+        );
+      },
     },
     {
       id: "estado",
@@ -265,10 +400,11 @@ export function DespachosClient({
     },
     {
       id: "acciones",
-      header: "Despacho y PDF",
+      header: "Despacho, Fotos y PDF",
       cell: ({ row }) => {
         const g = row.original.guia;
         const busy = actualizandoId === g.id;
+        const tieneFotos = Boolean(g.url_foto_guia || g.url_foto_ticket);
         return (
           <div className="flex flex-wrap items-center gap-1.5">
             {puedeCambiarEstado && g.estado_despacho === "PENDIENTE" ? (
@@ -293,6 +429,19 @@ export function DespachosClient({
                 <span>Entregado</span>
               </Button>
             ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant={tieneFotos ? "outline" : "secondary"}
+              onClick={() => abrirModalEvidencia(row.original)}
+            >
+              {tieneFotos ? (
+                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{tieneFotos ? "Ver / Subir Fotos" : "Subir Fotos"}</span>
+            </Button>
             <a
               href={`/api/documentos/guia/${g.id}/pdf`}
               target="_blank"
@@ -632,6 +781,9 @@ export function DespachosClient({
                   </div>
 
                   <div className="space-y-1 text-xs">
+                    <Badge variant={g.modalidad_transporte === "01" ? "steel" : "neutral"}>
+                      {formatearModalidadTransporte(g.modalidad_transporte)}
+                    </Badge>
                     <p className="font-semibold text-[var(--text-primary)]">
                       {g.punto_llegada_direccion}
                     </p>
@@ -642,6 +794,24 @@ export function DespachosClient({
                       {" | "}
                       {g.numero_bultos} bultos ({g.peso_bruto_total_kg.toFixed(1)} kg)
                     </p>
+                    {(g.url_foto_guia || g.url_foto_ticket) ? (
+                      <div className="flex items-center gap-2 pt-1">
+                        {g.url_foto_guia ? (
+                          <img
+                            src={g.url_foto_guia}
+                            alt={`Guia ${g.serie}-${g.correlativo}`}
+                            className="h-10 w-10 rounded border border-[var(--border-subtle)] object-cover"
+                          />
+                        ) : null}
+                        {g.url_foto_ticket ? (
+                          <img
+                            src={g.url_foto_ticket}
+                            alt={`Ticket ${g.serie}-${g.correlativo}`}
+                            className="h-10 w-10 rounded border border-[var(--border-subtle)] object-cover"
+                          />
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="flex flex-wrap gap-2">
@@ -665,6 +835,18 @@ export function DespachosClient({
                         Entregado
                       </Button>
                     ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="min-h-11"
+                      onClick={() => abrirModalEvidencia(row)}
+                    >
+                      <Camera className="h-4 w-4" aria-hidden="true" />
+                      <span>
+                        {g.url_foto_guia || g.url_foto_ticket ? "Ver / Subir Fotos" : "Subir Fotos"}
+                      </span>
+                    </Button>
                     <a
                       href={`/api/documentos/guia/${g.id}/pdf`}
                       target="_blank"
@@ -792,6 +974,156 @@ export function DespachosClient({
           </Card>
         </TabsContent>
       </Tabs>
+
+      <Dialog
+        open={Boolean(guiaEvidencia)}
+        onClose={() => setGuiaEvidencia(null)}
+        title={
+          guiaEvidencia
+            ? `Evidencia Fotografica - ${guiaEvidencia.guia.serie}-${guiaEvidencia.guia.correlativo}`
+            : "Evidencia Fotografica"
+        }
+        description="Sube o visualiza la foto de la guia firmada/sellada por el cliente y la foto del ticket de entrega."
+        className="md:max-w-2xl"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setGuiaEvidencia(null)}
+            >
+              Cerrar
+            </Button>
+            {puedeCambiarEstado ? (
+              <Button
+                type="submit"
+                form="form-evidencia-guia"
+                variant="brand"
+                loading={subiendoEvidencia}
+              >
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                <span>Guardar Fotos</span>
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        {guiaEvidencia ? (
+          <form
+            id="form-evidencia-guia"
+            onSubmit={subirEvidenciaSubmit}
+            className="space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-3 py-2 text-xs">
+              <span className="font-semibold text-[var(--text-primary)]">
+                Modalidad: {formatearModalidadTransporte(guiaEvidencia.guia.modalidad_transporte)}
+              </span>
+              <span className="text-[var(--text-secondary)]">
+                Receptor: {guiaEvidencia.guia.receptor_nombre ?? "-"}
+              </span>
+            </div>
+
+            {errorEvidencia ? (
+              <div
+                role="alert"
+                className="rounded-[var(--radius-control)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs font-medium text-[var(--status-danger-fg)]"
+              >
+                {errorEvidencia}
+              </div>
+            ) : null}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-2 rounded-[var(--radius-card)] border border-[var(--border-subtle)] p-3">
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
+                  1. Guia Firmada / Sellada
+                </p>
+                {guiaEvidencia.guia.url_foto_guia ? (
+                  <a
+                    href={guiaEvidencia.guia.url_foto_guia}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block overflow-hidden rounded-[var(--radius-control)] border border-[var(--border-subtle)]"
+                  >
+                    <img
+                      src={guiaEvidencia.guia.url_foto_guia}
+                      alt="Foto de guia firmada y sellada"
+                      className="h-44 w-full object-contain bg-[var(--bg-muted)]"
+                    />
+                  </a>
+                ) : (
+                  <div className="flex h-44 items-center justify-center rounded-[var(--radius-control)] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-muted)] text-xs text-[var(--text-secondary)]">
+                    Aun sin foto de guia
+                  </div>
+                )}
+                {puedeCambiarEstado ? (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="input-foto-guia"
+                      className="text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      {guiaEvidencia.guia.url_foto_guia
+                        ? "Reemplazar foto de guia"
+                        : "Subir foto de guia (JPG/PNG/WEBP, max 5 MB)"}
+                    </label>
+                    <Input
+                      id="input-foto-guia"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) =>
+                        setArchivoFotoGuia(e.target.files?.[0] ?? null)
+                      }
+                    />
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="space-y-2 rounded-[var(--radius-card)] border border-[var(--border-subtle)] p-3">
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
+                  2. Foto del Ticket
+                </p>
+                {guiaEvidencia.guia.url_foto_ticket ? (
+                  <a
+                    href={guiaEvidencia.guia.url_foto_ticket}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block overflow-hidden rounded-[var(--radius-control)] border border-[var(--border-subtle)]"
+                  >
+                    <img
+                      src={guiaEvidencia.guia.url_foto_ticket}
+                      alt="Foto del ticket de despacho"
+                      className="h-44 w-full object-contain bg-[var(--bg-muted)]"
+                    />
+                  </a>
+                ) : (
+                  <div className="flex h-44 items-center justify-center rounded-[var(--radius-control)] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-muted)] text-xs text-[var(--text-secondary)]">
+                    Aun sin foto de ticket
+                  </div>
+                )}
+                {puedeCambiarEstado ? (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="input-foto-ticket"
+                      className="text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      {guiaEvidencia.guia.url_foto_ticket
+                        ? "Reemplazar foto de ticket"
+                        : "Subir foto de ticket (JPG/PNG/WEBP, max 5 MB)"}
+                    </label>
+                    <Input
+                      id="input-foto-ticket"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) =>
+                        setArchivoFotoTicket(e.target.files?.[0] ?? null)
+                      }
+                    />
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </form>
+        ) : null}
+      </Dialog>
     </div>
   );
 }
