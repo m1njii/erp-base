@@ -553,10 +553,11 @@ export function CreditosClient({
                 type="button"
                 variant="outline"
                 size="sm"
+                aria-label={`Editar credito de ${row.original.razon_social}`}
+                title="Editar credito"
                 onClick={() => abrirModalEditar(row.original)}
               >
                 <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Editar</span>
               </Button>
               {row.original.deuda_actual_usd > 0 ? (
                 <Button

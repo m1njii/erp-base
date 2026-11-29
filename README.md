@@ -1,78 +1,74 @@
-# ERP Ferremax Industrial
+# ERP Base Modular
 
-Aplicacion web de gestion comercial, inventario multisede, creditos y portal B2B para clientes, desarrollada con Next.js 15 (App Router), TypeScript, Tailwind CSS v4 y Supabase (PostgreSQL, Auth y RLS).
+Aplicacion web de gestion comercial, inventario multisede, creditos/cobranzas, importaciones y portal B2B para clientes, desarrollada con Next.js 15 (App Router), TypeScript, Tailwind CSS v4 y Supabase (PostgreSQL, Auth, Storage y RLS).
 
-## Como funciona
+## Arquitectura y modulos principales
 
-La aplicacion se divide en dos zonas separadas por rol de usuario:
+La plataforma separa el acceso en dos entornos aislados por rol de usuario:
 
-- Panel interno (`/(erp)`): acceso para personal de tienda, almacen, caja y administracion. Incluye barra lateral de modulos, selector de sede activa y control de tipo de cambio diario (Tienda y SUNAT).
-- Portal de clientes (`/portal`): interfaz aislada para cuentas B2B (`CLIENTE`) con catalogo de precios asignados, carrito de proformas/pedidos, seguimiento de ordenes y estado de cuenta.
+- **Panel interno (`/(erp)`):** para personal administrativo, ventas, almacen y caja/creditos. Incluye navegacion lateral por modulos, cambio de sede operativa, tipo de cambio diario (Tienda y SUNAT) y cambio de contrasena propio desde la tarjeta de perfil.
+- **Portal B2B de clientes (`/portal`):** acceso exclusivo para usuarios con rol `CLIENTE` con catalogo de precios asignados por lista, ficha multimedia, carrito de pedidos, seguimiento de ordenes y estado de cuenta en tiempo real.
 
-Los flujos principales cubren:
+Modulos implementados:
 
-1. Ventas y facturacion (`/ventas`): bandeja de pedidos, editor bimoneda (USD/PEN) con calculo de IGV, separacion de mercaderia por zona de almacen, emision de comprobantes (factura, boleta, nota de credito) y generacion de vista imprimible A4/ticket (`/api/documentos/[tipo]/[id]/pdf`).
-2. Almacen e inventario (`/almacen`): catalogo de productos con importacion/exportacion Excel (`/api/excel/*`), stock por sede y rack (`RECEP-01`, `D12`, `A15`, etc.), traslados entre almacenes, despachos con guias de remision, liberacion de reservas y kardex historico.
-3. Caja, creditos y seguimiento (`/ventas/caja-inicial`, `/creditos`, `/bitacora`): apertura diaria de caja y fijacion de tasas de cambio, lineas de credito, control de morosidad y registro de gestiones CRM.
-4. Administracion (`/configuracion`, `/importaciones`, `/reportes`): consulta de maestros (empresas, locales, series SUNAT, listas de precios, agencias y choferes), importaciones en transito, resumen operativo y CRUD de usuarios en la pestaña Usuarios (exclusiva para `ADMIN`, sincronizada con Supabase Auth y `perfiles_usuario`).
+1. **Ventas, Caja y Stock Global (`/ventas`):**
+   - Bandeja de pedidos y proformas (incluye indicador de solicitudes recibidas desde `/portal`).
+   - Editor bimoneda (`USD`/`PEN`) con calculo de IGV, exportacion FOB opcional, stock visible por sede, asignacion automatica/manual por zonas, flujo de aprobacion multi-usuario configurable y generacion directa de **Borrador / Cotizacion en PDF sin persistir en base de datos**.
+   - Facturacion (Facturas, Boletas, Notas de Credito, Guias) en formatos A4 y Ticket (`/api/documentos/[tipo]/[id]/pdf`), mas anulacion controlada de comprobantes (`/ventas/anular`).
+   - Apertura de caja con topes minimo/maximo configurables y **Cierre / Arqueo de Caja** con resumen PDF (`/ventas/caja-inicial`, `/api/caja/cierre/pdf`).
+   - Consulta de stock multisede y mercaderia en transito (`/ventas/stock-global`).
+2. **Almacen e Inventario (`/almacen`):**
+   - Catalogo de productos (`/almacen/productos`) con atributos genericos (`atributo_primario`, `atributo_secundario`, `atributo_terciario`), especificaciones JSONB parametrizables por categoria, descarga de plantilla `.xlsx` (`/api/excel/productos/plantilla`) y carga masiva Excel con previsualizacion (`/api/excel/productos/importar`).
+   - CRUD completo de zonificacion fisica por sede manteniendo el invariante `SUM(stock_zona) = stock_almacen` (`/almacen/zonificacion`).
+   - Despachos con modalidad de transporte (`01`/`02`) y evidencia fotografica segura en Supabase Storage (`/almacen/despachos`, `/api/almacen/despachos/evidencia`).
+   - Kardex valorizado y trazable (incluyendo separaciones y liberaciones de stock) con exportacion Excel (`/almacen/kardex`, `/api/excel/kardex/exportar`), movimientos internos (`/almacen/movimientos`) y liberacion de reservas (`/almacen/herramientas`).
+3. **Creditos, Cobranzas, Importaciones y CRM (`/creditos`, `/importaciones`, `/bitacora`):**
+   - Evaluacion crediticia, historial de los ultimos 10 cambios de linea por cliente, registro transaccional de abonos y gestion de letras conectado en tiempo real con el portal del cliente.
+   - Control de importaciones en transito por contenedor, carpeta SUNAT, homologaciones y color identificador.
+   - Bitacora comercial y de cobranzas CRM.
+4. **Reportes, Configuracion y Auditoria (`/reportes`, `/configuracion`, `/auditoria`):**
+   - Reportes operativos con aislamiento por rol (almacen visualiza unicamente inventario), exclusion de borradores y desglose de adelantos/saldos en separaciones.
+   - Panel de parametros operativos activables por empresa, CRUD completo de maestros (`Locales`, `Series SUNAT`, `Listas de Precios`, `Agencias de Transporte`, `Choferes/Vehiculos`) y gestion de usuarios vinculada a Supabase Auth (solo `ADMIN`).
+   - Visor inmutable de auditoria (`/auditoria`, solo `ADMIN`) y proteccion contra fuerza bruta en `/login` mediante `auth_login_intentos`.
 
-## Control de acceso y base de datos
+## Seguridad y base de datos
 
-El esquema en `supabase/migrations/` define las tablas operativas, vistas y funciones PL/pgSQL para movimientos de stock y facturacion. El acceso se controla en tres niveles:
-
-- Middleware y sesion en servidor (`src/middleware.ts`, `src/server/security/sesion-actual.ts`): validan la sesion de Supabase Auth, bloquean el acceso de clientes B2B a rutas internas del ERP y restringen las rutas administrativas segun el rol.
-- Politicas RLS y vistas SQL (`20261126000700_vistas_seguras_y_rls.sql`): ocultan campos de costo y margen a roles que no son `ADMIN` y filtran los registros del portal por `cliente_id`.
-- Funciones transaccionales (`20261126000800_rpcs_transaccionales_acid.sql`): ejecutan reservas, liberaciones, traslados y facturacion con bloqueo de filas para evitar sobreventa entre pedidos concurrentes.
+- **Middleware y sesion (`src/middleware.ts`, `src/server/security/sesion-actual.ts`):** validacion estricta de sesion, redireccion por rol y aislamiento de rutas ERP vs Portal.
+- **RLS, vistas e invariantes (`supabase/migrations/`):** politicas por rol, ocultamiento de costos/margenes y datos privados de importacion fuera del rol `ADMIN`, y funciones PL/pgSQL ACID con bloqueo de filas para evitar sobreventa e inconsistencias de Kardex.
+- **Credenciales:** nunca versionar claves privadas ni archivos `.env.local`. Usar exclusivamente variables de entorno en servidor/plataforma de despliegue.
 
 ## Configuracion local
 
-Requisitos: Node.js 20 o superior y un proyecto en Supabase.
+Requisitos: Node.js 20+ y un proyecto en Supabase.
 
-1. Crear el archivo de variables de entorno tomando `.env.example` como base:
+1. Crear el archivo de variables de entorno a partir de `.env.example`:
 
 ```bash
 cp .env.example .env.local
 ```
 
-Completar en `.env.local`:
+Completar `.env.local` con las credenciales de tu proyecto Supabase:
 
 ```env
-NEXT_PUBLIC_SUPABASE_URL=https://tu-proyecto.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=tu-anon-key
-SUPABASE_SERVICE_ROLE_KEY=tu-service-role-key
+NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 ```
 
-La clave `SUPABASE_SERVICE_ROLE_KEY` solo se lee desde `src/server/db/supabase-admin.ts` en el servidor (inicio de sesion por nombre de usuario, gestion de usuarios desde administracion y registros de auditoria).
-
-2. Aplicar en Supabase los archivos SQL dentro de `supabase/migrations/` en orden numerico y luego ejecutar `supabase/seed.sql` para cargar los datos iniciales y las cuentas de prueba.
-
-3. Instalar dependencias y levantar el entorno de desarrollo:
+2. Aplicar en Supabase todas las migraciones SQL de `supabase/migrations/` en orden cronologico (`20261126000100` hasta `20261129000700`) y luego ejecutar `supabase/seed.sql` si deseas cargar datos iniciales de demostracion.
+3. Instalar dependencias e iniciar el servidor local:
 
 ```bash
 npm install
 npm run dev
 ```
 
-La aplicacion queda disponible en `http://localhost:3000/login`.
+Disponible en `http://localhost:3000/login`.
 
-Para compilar y correr en modo produccion:
+Para verificar tipos, compilar y ejecutar en produccion:
 
 ```bash
 npm run typecheck
 npm run build
 npm run start
 ```
-
-Si se ejecuta directamente el build standalone (`node .next/standalone/server.js`), copiar antes `public` y `.next/static` dentro de `.next/standalone` y cargar `.env.local` (por ejemplo con `node --env-file=.env.local .next/standalone/server.js`).
-
-## Usuarios de prueba
-
-El seed inicial crea cinco usuarios con la clave `Ferremax2026!`:
-
-| Usuario | Correo | Rol | Modulos principales |
-| --- | --- | --- | --- |
-| CARMEN | carmen@ferremax.pe | ADMIN | Acceso completo y administracion de usuarios |
-| RODRIGO | rodrigo@ferremax.pe | VENDEDOR | Pedidos, stock global, clientes y bitacora |
-| MATEO | mateo@ferremax.pe | ALMACENERO | Productos, zonas, kardex, despachos y traslados |
-| VALERIA | valeria@ferremax.pe | CAJA_CREDITOS | Caja inicial, tipo de cambio, creditos y anulaciones |
-| ANDES | andes@cliente.com | CLIENTE | Portal B2B de catalogo, pedidos y estado de cuenta |

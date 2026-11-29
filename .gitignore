@@ -40,3 +40,4 @@ next-env.d.ts
 /docs/
 /scripts/
 /.playwright-mcp/
+/funciones-ad/

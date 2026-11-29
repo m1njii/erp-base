@@ -15,7 +15,6 @@ import {
   MapPin,
   Plus,
   Printer,
-  Save,
   Search,
   Send,
   Share2,
@@ -250,8 +249,6 @@ export function EditorPedido({
   });
 
   const esAdmin = contexto.perfil.rol === "ADMIN";
-  const habilitarBorradores =
-    contexto.configuracionOperativa.habilitar_borradores_ventas;
   const habilitarExportacionFob =
     contexto.configuracionOperativa.habilitar_exportacion_fob;
   const aprobacionesRequeridas =
@@ -792,6 +789,97 @@ export function EditorPedido({
     }
   };
 
+  const generarBorradorPdf = async () => {
+    setMensajeError(null);
+    setMensajeExito(null);
+
+    if (!clienteSeleccionado) {
+      setMensajeError("Seleccione un cliente antes de generar el borrador PDF.");
+      return;
+    }
+    if (!almacenId) {
+      setMensajeError("Seleccione una tienda despachadora.");
+      return;
+    }
+    if (lineas.length === 0) {
+      setMensajeError(
+        "Agregue al menos un producto para generar el borrador PDF."
+      );
+      return;
+    }
+
+    const sedeSel = contexto.almacenesAutorizados.find(
+      (a) => a.id === almacenId
+    );
+    const vendSel = maestros.vendedores.find((v) => v.id === vendedorId);
+
+    setEnviandoAccion("GUARDAR_BORRADOR");
+    try {
+      const resp = await fetch("/api/documentos/borrador/pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sedeNombre: sedeSel
+            ? `${sedeSel.codigo_tienda} - ${sedeSel.nombre}`
+            : undefined,
+          cliente: {
+            razonSocial: clienteSeleccionado.razon_social,
+            tipoDocumento: clienteSeleccionado.tipo_documento,
+            numeroDocumento: clienteSeleccionado.numero_documento,
+            direccion: clienteSeleccionado.direccion_fiscal,
+          },
+          condicion: condicionVenta,
+          diasVencimiento: condicionVenta === "CREDITO" ? diasVencimiento : 0,
+          moneda: monedaFacturacion,
+          tcTienda,
+          esFob: fobsAplicable,
+          observacion: observacionesDespachoPago.trim() || undefined,
+          vendedorNombre: vendSel?.nombres_completos,
+          lineas: lineas.map((l) => ({
+            codigo: l.codigo,
+            descripcion: l.descripcion,
+            unidad: "NIU",
+            cantidad: l.cantidad,
+            puUsdConIgv: l.puUsdConIgv,
+            pesoUnitarioKg: l.pesoUnitarioKg,
+          })),
+        }),
+      });
+
+      if (!resp.ok) {
+        let errTxt = "No se pudo generar el borrador PDF.";
+        try {
+          const j = (await resp.json()) as {
+            error?: { mensajeUsuario?: string };
+          };
+          if (j?.error?.mensajeUsuario) errTxt = j.error.mensajeUsuario;
+        } catch {
+          // respuesta no JSON
+        }
+        setMensajeError(errTxt);
+        return;
+      }
+
+      const blob = await resp.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `cotizacion-borrador-${new Date().toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+
+      setMensajeExito(
+        "Cotizacion borrador descargada en PDF (sin guardar en base de datos)."
+      );
+    } catch {
+      setMensajeError("Error de red al generar el borrador PDF.");
+    } finally {
+      setEnviandoAccion(null);
+    }
+  };
+
   const lineaEditandoZonas = useMemo(
     () => lineas.find((l) => l.localId === lineaEditandoZonasId) ?? null,
     [lineas, lineaEditandoZonasId]
@@ -903,18 +991,16 @@ export function EditorPedido({
                   <span>Generar Proforma</span>
                 </Button>
 
-                {habilitarBorradores ? (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    loading={enviandoAccion === "GUARDAR_BORRADOR"}
-                    disabled={Boolean(enviandoAccion)}
-                    onClick={() => ejecutarAccionPedido("GUARDAR_BORRADOR")}
-                  >
-                    <Save className="h-4 w-4" aria-hidden="true" />
-                    <span>Grabar Pedido</span>
-                  </Button>
-                ) : null}
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={enviandoAccion === "GUARDAR_BORRADOR"}
+                  disabled={Boolean(enviandoAccion)}
+                  onClick={generarBorradorPdf}
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  <span>Generar Borrador (PDF)</span>
+                </Button>
 
                 <Button
                   variant={modoInicial === "separacion" ? "brand" : "outline"}
