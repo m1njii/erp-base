@@ -6,9 +6,10 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
-  Eye,
   FilePlus2,
   FileText,
   ImageOff,
@@ -133,6 +134,7 @@ export function StockGlobalClient({
   } | null>(null);
   const [descargandoJpg, setDescargandoJpg] = useState(false);
   const [errorDescargaJpg, setErrorDescargaJpg] = useState<string | null>(null);
+  const [paginaCatalogo, setPaginaCatalogo] = useState(1);
   const buscadorRef = useRef<HTMLDivElement>(null);
   const inputBusquedaRef = useRef<HTMLInputElement>(null);
 
@@ -189,6 +191,21 @@ export function StockGlobalClient({
     () => resultado?.productos ?? [],
     [resultado?.productos]
   );
+
+  const CATALOGO_POR_PAGINA = 30; // 6 columnas x 5 filas
+  const totalPaginasCatalogo = Math.max(
+    1,
+    Math.ceil(productos.length / CATALOGO_POR_PAGINA)
+  );
+  const paginaActualCatalogo = Math.min(paginaCatalogo, totalPaginasCatalogo);
+  const productosPaginados = useMemo(() => {
+    const inicio = (paginaActualCatalogo - 1) * CATALOGO_POR_PAGINA;
+    return productos.slice(inicio, inicio + CATALOGO_POR_PAGINA);
+  }, [productos, paginaActualCatalogo]);
+
+  useEffect(() => {
+    setPaginaCatalogo(1);
+  }, [terminoDebounced]);
   const almacenes = useMemo(
     () => resultado?.almacenes ?? [],
     [resultado?.almacenes]
@@ -471,34 +488,6 @@ export function StockGlobalClient({
               </div>
             ) : null}
           </div>
-
-          {/* Selector rapido horizontal si hay multiples coincidencias */}
-          {productos.length > 1 ? (
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              <span className="shrink-0 text-xs font-semibold text-[var(--text-secondary)]">
-                Coincidencias ({productos.length}):
-              </span>
-              {productos.slice(0, 10).map((prod) => {
-                const seleccionado = prod.id === productoActivo?.id;
-                return (
-                  <button
-                    key={prod.id}
-                    type="button"
-                    onClick={() => seleccionarProducto(prod)}
-                    className={cn(
-                      "shrink-0 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer",
-                      seleccionado
-                        ? "border-[var(--brand-crimson)] bg-[var(--brand-crimson)] text-white"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-                    )}
-                  >
-                    <span className="font-tabular">{prod.codigo}</span> ·{" "}
-                    {prod.medida_busqueda ?? prod.marca}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
         </CardContent>
       </Card>
 
@@ -543,111 +532,91 @@ export function StockGlobalClient({
               </Badge>
             </div>
           </CardHeader>
-          <CardContent className="p-0 sm:p-4 sm:pt-0">
-            <div className="hidden overflow-x-auto md:block">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-16">Foto</TableHead>
-                    <TableHead className="w-28">SKU</TableHead>
-                    <TableHead>Producto</TableHead>
-                    <TableHead>Marca / Categoria</TableHead>
-                    <TableHead className="text-right">Stock Global</TableHead>
-                    <TableHead className="text-right">Accion</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {productos.map((prod) => (
-                    <TableRow
-                      key={prod.id}
-                      onClick={() => seleccionarProducto(prod)}
-                      className="cursor-pointer hover:bg-[var(--bg-muted)]"
-                    >
-                      <TableCell>
-                        {prod.url_foto ? (
-                          /* eslint-disable-next-line @next/next/no-img-element */
-                          <img
-                            src={prod.url_foto}
-                            alt={prod.descripcion}
-                            className="h-11 w-11 rounded border border-[var(--border-subtle)] bg-white object-contain p-0.5"
-                          />
-                        ) : (
-                          <div className="flex h-11 w-11 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)]">
-                            <Package className="h-4 w-4" aria-hidden="true" />
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className="font-tabular text-xs font-bold text-[var(--brand-crimson)]">
-                        {prod.codigo}
-                      </TableCell>
-                      <TableCell className="max-w-xs">
-                        <p className="truncate font-semibold text-[var(--text-primary)]">
-                          {prod.descripcion}
-                        </p>
-                      </TableCell>
-                      <TableCell className="text-xs text-[var(--text-secondary)]">
-                        {prod.marca} · {prod.categoria_nombre}
-                      </TableCell>
-                      <TableCell className="text-right font-tabular">
-                        <Badge
-                          variant={
-                            prod.stockTotalDisponible > 0 ? "success" : "danger"
-                          }
-                        >
-                          {prod.stockTotalDisponible} unid.
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            seleccionarProducto(prod);
-                          }}
-                        >
-                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Ver detalle</span>
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2 p-3 md:hidden">
-              {productos.map((prod) => (
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              {productosPaginados.map((prod) => (
                 <button
                   key={prod.id}
                   type="button"
                   onClick={() => seleccionarProducto(prod)}
-                  className="flex items-center gap-3 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-left"
+                  className="group flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-left transition-all hover:border-[var(--brand-steel)] hover:shadow-sm cursor-pointer"
                 >
-                  {prod.url_foto ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={prod.url_foto}
-                      alt={prod.descripcion}
-                      className="h-12 w-12 shrink-0 rounded border border-[var(--border-subtle)] bg-white object-contain p-0.5"
-                    />
-                  ) : (
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-muted)]">
-                      <Package className="h-5 w-5 text-[var(--text-secondary)]" aria-hidden="true" />
+                  <div className="flex aspect-square w-full items-center justify-center border-b border-[var(--border-subtle)] bg-white p-2">
+                    {prod.url_foto ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={prod.url_foto}
+                        alt={prod.descripcion}
+                        className="h-full w-full object-contain transition-transform group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center gap-1 text-[var(--text-secondary)]">
+                        <Package className="h-7 w-7" aria-hidden="true" />
+                        <span className="text-[10px]">Sin foto</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-1 flex-col justify-between gap-2 p-2.5">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                          {prod.marca}
+                        </span>
+                        <Badge
+                          variant={
+                            prod.stockTotalDisponible > 0 ? "success" : "danger"
+                          }
+                          className="shrink-0 font-tabular text-[10px]"
+                        >
+                          {prod.stockTotalDisponible}
+                        </Badge>
+                      </div>
+                      <p className="line-clamp-2 text-xs font-semibold leading-snug text-[var(--text-primary)]">
+                        {prod.descripcion}
+                      </p>
                     </div>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                      {prod.descripcion}
-                    </p>
-                    <p className="font-tabular text-xs text-[var(--text-secondary)]">
-                      {prod.codigo} · Stock: {prod.stockTotalDisponible}
-                    </p>
                   </div>
                 </button>
               ))}
             </div>
+
+            {totalPaginasCatalogo > 1 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
+                <p className="font-tabular text-xs text-[var(--text-secondary)]">
+                  Pagina <strong>{paginaActualCatalogo}</strong> de{" "}
+                  <strong>{totalPaginasCatalogo}</strong> ({productos.length} productos)
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={paginaActualCatalogo <= 1}
+                    onClick={() =>
+                      setPaginaCatalogo((p) => Math.max(1, p - 1))
+                    }
+                  >
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                    <span>Anterior</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={paginaActualCatalogo >= totalPaginasCatalogo}
+                    onClick={() =>
+                      setPaginaCatalogo((p) =>
+                        Math.min(totalPaginasCatalogo, p + 1)
+                      )
+                    }
+                  >
+                    <span>Siguiente</span>
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       ) : (
