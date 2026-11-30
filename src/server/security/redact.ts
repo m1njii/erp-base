@@ -147,6 +147,7 @@ const PedidoBaseSchema = z.object({
   adelanto_usd: z.coerce.number().optional().default(0),
   punto_entrega_direccion: z.string().nullable(),
   punto_entrega_ubigeo: z.string().nullable(),
+  tipo_transporte: z.enum(["PRIVADO", "PUBLICO"]).optional().default("PRIVADO"),
 });
 
 export const PedidoAdminDTOSchema = PedidoBaseSchema.extend({
@@ -508,6 +509,7 @@ export const GuiaRemisionDTOSchema = z
     url_xml: z.string().nullable(),
     url_foto_guia: z.string().nullable().optional(),
     url_foto_ticket: z.string().nullable().optional(),
+    fotos_entrega_urls: z.array(z.string()).optional().default([]),
     evidencia_subida_en: z.string().nullable().optional(),
     evidencia_subida_por: z.string().uuid().nullable().optional(),
     emitido_por: z.string().uuid(),

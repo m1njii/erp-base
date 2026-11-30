@@ -7,7 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/components/ui/cn";
 import type { ArchivoSubidoWebp, ProductoFichaLab } from "../types";
-import { convertirImagenAWebp, formatearBytes } from "../webp-utils";
+import {
+  ACCEPT_IMAGENES_ESTANDAR,
+  convertirImagenAWebp,
+  esImagenPermitida,
+  formatearBytes,
+} from "../webp-utils";
 
 const MAX_INPUT_BYTES = 10 * 1024 * 1024;
 
@@ -55,8 +60,8 @@ function SlotCargaCorel({
 
   const manejarArchivo = async (archivo: File) => {
     setError(null);
-    if (!archivo.type.startsWith("image/")) {
-      setError("Solo se aceptan imagenes (JPG, PNG, WebP, BMP).");
+    if (!esImagenPermitida(archivo)) {
+      setError("Solo se aceptan imagenes PNG, JPG, JPEG o WebP.");
       return;
     }
     if (archivo.size > MAX_INPUT_BYTES) {
@@ -168,7 +173,7 @@ function SlotCargaCorel({
         <input
           ref={inputRef}
           type="file"
-          accept="image/*"
+          accept={ACCEPT_IMAGENES_ESTANDAR}
           className="sr-only"
           onChange={(e) => {
             const f = e.target.files?.[0];

@@ -66,7 +66,6 @@ const OPCIONES_ESTADO = [
   { value: "FACTURADO", label: "Facturados" },
   { value: "BORRADOR", label: "Borradores" },
   { value: "PROFORMA", label: "Proformas" },
-  { value: "LIBERADO", label: "Liberados" },
   { value: "ANULADO", label: "Anulados" },
 ] as const;
 
@@ -515,19 +514,26 @@ export function BandejaVentasClient({
         header: "Acciones",
         cell: ({ row }) => {
           const { pedido } = row.original;
+          const esPreAprobacion = [
+            "BORRADOR",
+            "PROFORMA",
+            "SEPARADO",
+            "PENDIENTE_APROBACION",
+            "RECHAZADO",
+          ].includes(pedido.estado);
           return (
             <Link
               href={`/ventas/pedidos/${pedido.id}`}
               className="inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--brand-steel)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--brand-steel-hover)]"
             >
               <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Abrir</span>
+              <span>{puedeCrearPedidos && esPreAprobacion ? "Editar" : "Ver"}</span>
             </Link>
           );
         },
       },
     ],
-    []
+    [puedeCrearPedidos]
   );
 
   const resumen = bandeja?.resumenEstado ?? bandejaInicial.resumenEstado;

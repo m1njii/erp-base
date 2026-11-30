@@ -15,7 +15,12 @@ import { cn } from "@/components/ui/cn";
 import { exportarFotoProducto } from "../exportador";
 import { FOTO_DEMO_AMOLADORA, FOTO_DEMO_COMPRESOR, FOTO_DEMO_TALADRO } from "../presets";
 import type { ProductoFichaLab } from "../types";
-import { convertirImagenAWebp, formatearBytes } from "../webp-utils";
+import {
+  ACCEPT_IMAGENES_ESTANDAR,
+  convertirImagenAWebp,
+  esImagenPermitida,
+  formatearBytes,
+} from "../webp-utils";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
@@ -43,8 +48,8 @@ export function FotoProductoUploader({
 
   const procesarArchivo = async (archivo: File) => {
     setError(null);
-    if (!archivo.type.startsWith("image/")) {
-      setError("Formato no admitido. Sube JPG, PNG, WebP u otra imagen valida.");
+    if (!esImagenPermitida(archivo)) {
+      setError("Formato no admitido. Sube unicamente PNG, JPG, JPEG o WebP.");
       return;
     }
     if (archivo.size > MAX_BYTES) {
@@ -161,7 +166,7 @@ export function FotoProductoUploader({
             <input
               ref={inputRef}
               type="file"
-              accept="image/*"
+              accept={ACCEPT_IMAGENES_ESTANDAR}
               className="sr-only"
               onChange={(e) => {
                 const f = e.target.files?.[0];

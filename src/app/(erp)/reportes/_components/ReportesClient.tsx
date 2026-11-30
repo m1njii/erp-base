@@ -27,6 +27,9 @@ export interface ReportesOperativosData {
     facturados: number;
     separados: number;
     pendientes: number;
+    proformas: number;
+    liberados: number;
+    anulados: number;
     montoTotalUsd: number;
     montoTotalPen: number;
     adelantoSeparacionesUsd?: number;
@@ -289,6 +292,11 @@ export function ReportesClient({
                       Fact.: {data.ventasResumen.facturados} | Sep.:{" "}
                       {data.ventasResumen.separados} | Pend.:{" "}
                       {data.ventasResumen.pendientes}
+                    </p>
+                    <p className="mt-0.5 font-tabular text-[11px] text-[var(--text-secondary)]">
+                      Prof.: {data.ventasResumen.proformas} | Lib.:{" "}
+                      {data.ventasResumen.liberados} | Anul.:{" "}
+                      {data.ventasResumen.anulados}
                     </p>
                   </CardContent>
                 </Card>

@@ -11,9 +11,14 @@ import {
   Printer,
   RotateCcw,
   Search,
+  Trash2,
   Truck,
   Upload,
 } from "lucide-react";
+import {
+  ACCEPT_IMAGENES_ESTANDAR,
+  convertirArchivoAWebp,
+} from "@/lib/imagen-webp";
 import {
   actualizarEstadoDespachoGuiaAction,
   listarDespachosYFlotaAction,
@@ -125,26 +130,32 @@ export function DespachosClient({
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [mensajeOk, setMensajeOk] = useState<string | null>(null);
 
-  // Modal Evidencia Fotografica (Guia firmada + Ticket)
+  // Modal Evidencia Fotografica Unificada (Ticket + Guia firmada + Fotos de mercaderia en tienda)
   const [guiaEvidencia, setGuiaEvidencia] = useState<GuiaDespachoItem | null>(null);
-  const [archivoFotoGuia, setArchivoFotoGuia] = useState<File | null>(null);
-  const [archivoFotoTicket, setArchivoFotoTicket] = useState<File | null>(null);
+  const [archivoFotoDoc, setArchivoFotoDoc] = useState<File | null>(null);
+  const [archivosMercaderia, setArchivosMercaderia] = useState<File[]>([]);
+  const [fotosAEliminar, setFotosAEliminar] = useState<string[]>([]);
   const [subiendoEvidencia, setSubiendoEvidencia] = useState(false);
   const [errorEvidencia, setErrorEvidencia] = useState<string | null>(null);
 
   const abrirModalEvidencia = (item: GuiaDespachoItem) => {
     setErrorEvidencia(null);
-    setArchivoFotoGuia(null);
-    setArchivoFotoTicket(null);
+    setArchivoFotoDoc(null);
+    setArchivosMercaderia([]);
+    setFotosAEliminar([]);
     setGuiaEvidencia(item);
   };
 
   const subirEvidenciaSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!guiaEvidencia) return;
-    if (!archivoFotoGuia && !archivoFotoTicket) {
+    if (
+      !archivoFotoDoc &&
+      archivosMercaderia.length === 0 &&
+      fotosAEliminar.length === 0
+    ) {
       setErrorEvidencia(
-        "Selecciona al menos la foto de la guia firmada o la foto del ticket."
+        "Selecciona el documento (ticket/guia) o al menos una foto de la mercaderia entregada."
       );
       return;
     }
@@ -154,8 +165,25 @@ export function DespachosClient({
     try {
       const fd = new FormData();
       fd.set("guiaId", guiaEvidencia.guia.id);
-      if (archivoFotoGuia) fd.set("fotoGuia", archivoFotoGuia);
-      if (archivoFotoTicket) fd.set("fotoTicket", archivoFotoTicket);
+      if (archivoFotoDoc) {
+        const webpDoc = await convertirArchivoAWebp(archivoFotoDoc, {
+          maxAncho: 1600,
+          maxAlto: 1800,
+          calidad: 0.85,
+        });
+        fd.set("fotoGuia", webpDoc.file);
+      }
+      for (const foto of archivosMercaderia) {
+        const webpFoto = await convertirArchivoAWebp(foto, {
+          maxAncho: 1600,
+          maxAlto: 1800,
+          calidad: 0.85,
+        });
+        fd.append("fotosMercaderia", webpFoto.file);
+      }
+      if (fotosAEliminar.length > 0) {
+        fd.set("eliminarFotosMercaderia", JSON.stringify(fotosAEliminar));
+      }
 
       const resp = await fetch("/api/almacen/despachos/evidencia", {
         method: "POST",
@@ -167,6 +195,7 @@ export function DespachosClient({
           guiaId: string;
           urlFotoGuia: string | null;
           urlFotoTicket: string | null;
+          fotosEntregaUrls?: string[];
           evidenciaSubidaEn: string;
         };
         error?: { mensajeUsuario?: string };
@@ -188,19 +217,25 @@ export function DespachosClient({
                 ...prev.guia,
                 url_foto_guia: actualizados.urlFotoGuia,
                 url_foto_ticket: actualizados.urlFotoTicket,
+                fotos_entrega_urls: actualizados.fotosEntregaUrls ?? [],
                 evidencia_subida_en: actualizados.evidenciaSubidaEn,
               },
             }
           : null
       );
-      setArchivoFotoGuia(null);
-      setArchivoFotoTicket(null);
+      setArchivoFotoDoc(null);
+      setArchivosMercaderia([]);
+      setFotosAEliminar([]);
       setMensajeOk(
-        `Evidencia fotografica guardada para guia ${guiaEvidencia.guia.serie}-${guiaEvidencia.guia.correlativo}.`
+        `Evidencia fotografica WebP guardada para guia ${guiaEvidencia.guia.serie}-${guiaEvidencia.guia.correlativo}.`
       );
       await queryClient.invalidateQueries({ queryKey: ["despachos-flota"] });
-    } catch {
-      setErrorEvidencia("Error de red al subir la evidencia fotografica.");
+    } catch (err) {
+      setErrorEvidencia(
+        err instanceof Error
+          ? err.message
+          : "Error al convertir o subir la evidencia fotografica."
+      );
     } finally {
       setSubiendoEvidencia(false);
     }
@@ -329,8 +364,11 @@ export function DespachosClient({
       header: "Transporte / Modalidad / Evidencia",
       cell: ({ row }) => {
         const g = row.original.guia;
+        const fotosEntrega = g.fotos_entrega_urls ?? [];
         const fotosCount =
-          (g.url_foto_guia ? 1 : 0) + (g.url_foto_ticket ? 1 : 0);
+          (g.url_foto_guia ? 1 : 0) +
+          (g.url_foto_ticket ? 1 : 0) +
+          fotosEntrega.length;
         return (
           <div className="space-y-1 text-xs">
             <Badge variant={g.modalidad_transporte === "01" ? "steel" : "neutral"}>
@@ -355,30 +393,26 @@ export function DespachosClient({
                   >
                     <img
                       src={g.url_foto_guia}
-                      alt={`Guia ${g.serie}-${g.correlativo}`}
+                      alt={`Documento ${g.serie}-${g.correlativo}`}
                       className="h-5 w-5 rounded object-cover"
                     />
-                    <span>Guia OK</span>
+                    <span>Guia/Ticket OK</span>
                   </button>
                 ) : null}
-                {g.url_foto_ticket ? (
+                {fotosEntrega.length > 0 ? (
                   <button
                     type="button"
                     onClick={() => abrirModalEvidencia(row.original)}
                     className="inline-flex items-center gap-1 rounded border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--status-success-fg)] cursor-pointer"
                   >
-                    <img
-                      src={g.url_foto_ticket}
-                      alt={`Ticket ${g.serie}-${g.correlativo}`}
-                      className="h-5 w-5 rounded object-cover"
-                    />
-                    <span>Ticket OK</span>
+                    <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{fotosEntrega.length} foto(s) entrega</span>
                   </button>
                 ) : null}
               </div>
             ) : (
               <span className="inline-block text-[11px] text-[var(--text-secondary)]">
-                Sin evidencia (0/2 fotos)
+                Sin evidencia fotografica
               </span>
             )}
           </div>
@@ -404,7 +438,11 @@ export function DespachosClient({
       cell: ({ row }) => {
         const g = row.original.guia;
         const busy = actualizandoId === g.id;
-        const tieneFotos = Boolean(g.url_foto_guia || g.url_foto_ticket);
+        const tieneFotos = Boolean(
+          g.url_foto_guia ||
+            g.url_foto_ticket ||
+            (g.fotos_entrega_urls?.length ?? 0) > 0
+        );
         return (
           <div className="flex flex-wrap items-center gap-1.5">
             {puedeCambiarEstado && g.estado_despacho === "PENDIENTE" ? (
@@ -1032,10 +1070,10 @@ export function DespachosClient({
               </div>
             ) : null}
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-4">
               <div className="space-y-2 rounded-[var(--radius-card)] border border-[var(--border-subtle)] p-3">
                 <p className="text-xs font-semibold text-[var(--text-primary)]">
-                  1. Guia Firmada / Sellada
+                  1. Ticket + Guia Firmada y Sellada (Flujo Unificado)
                 </p>
                 {guiaEvidencia.guia.url_foto_guia ? (
                   <a
@@ -1046,15 +1084,28 @@ export function DespachosClient({
                   >
                     <img
                       src={guiaEvidencia.guia.url_foto_guia}
-                      alt="Foto de guia firmada y sellada"
+                      alt="Documento unificado ticket y guia firmada"
                       className="h-44 w-full object-contain bg-[var(--bg-muted)]"
                     />
                   </a>
                 ) : (
-                  <div className="flex h-44 items-center justify-center rounded-[var(--radius-control)] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-muted)] text-xs text-[var(--text-secondary)]">
-                    Aun sin foto de guia
+                  <div className="flex h-36 items-center justify-center rounded-[var(--radius-control)] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-muted)] text-xs text-[var(--text-secondary)]">
+                    Aun sin foto de ticket / guia firmada
                   </div>
                 )}
+                {guiaEvidencia.guia.url_foto_ticket ? (
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Ticket previo registrado:{" "}
+                    <a
+                      href={guiaEvidencia.guia.url_foto_ticket}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-[var(--brand-steel)] underline"
+                    >
+                      Ver ticket anterior
+                    </a>
+                  </p>
+                ) : null}
                 {puedeCambiarEstado ? (
                   <div className="space-y-1">
                     <label
@@ -1062,15 +1113,15 @@ export function DespachosClient({
                       className="text-xs font-medium text-[var(--text-secondary)]"
                     >
                       {guiaEvidencia.guia.url_foto_guia
-                        ? "Reemplazar foto de guia"
-                        : "Subir foto de guia (JPG/PNG/WEBP, max 5 MB)"}
+                        ? "Reemplazar foto de ticket y guia firmada (PNG/JPG -> WebP)"
+                        : "Subir foto de ticket + guia firmada/sellada (PNG/JPG -> WebP)"}
                     </label>
                     <Input
                       id="input-foto-guia"
                       type="file"
-                      accept="image/jpeg,image/png,image/webp"
+                      accept={ACCEPT_IMAGENES_ESTANDAR}
                       onChange={(e) =>
-                        setArchivoFotoGuia(e.target.files?.[0] ?? null)
+                        setArchivoFotoDoc(e.target.files?.[0] ?? null)
                       }
                     />
                   </div>
@@ -1079,44 +1130,69 @@ export function DespachosClient({
 
               <div className="space-y-2 rounded-[var(--radius-card)] border border-[var(--border-subtle)] p-3">
                 <p className="text-xs font-semibold text-[var(--text-primary)]">
-                  2. Foto del Ticket
+                  2. Fotos de Mercaderia Entregada en Tienda
                 </p>
-                {guiaEvidencia.guia.url_foto_ticket ? (
-                  <a
-                    href={guiaEvidencia.guia.url_foto_ticket}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block overflow-hidden rounded-[var(--radius-control)] border border-[var(--border-subtle)]"
-                  >
-                    <img
-                      src={guiaEvidencia.guia.url_foto_ticket}
-                      alt="Foto del ticket de despacho"
-                      className="h-44 w-full object-contain bg-[var(--bg-muted)]"
-                    />
-                  </a>
+                {(guiaEvidencia.guia.fotos_entrega_urls ?? []).filter(
+                  (u) => !fotosAEliminar.includes(u)
+                ).length > 0 ? (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {(guiaEvidencia.guia.fotos_entrega_urls ?? [])
+                      .filter((u) => !fotosAEliminar.includes(u))
+                      .map((url, idx) => (
+                        <div
+                          key={url}
+                          className="group relative overflow-hidden rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)]"
+                        >
+                          <a href={url} target="_blank" rel="noopener noreferrer">
+                            <img
+                              src={url}
+                              alt={`Mercaderia entregada ${idx + 1}`}
+                              className="h-28 w-full object-cover"
+                            />
+                          </a>
+                          {puedeCambiarEstado ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFotosAEliminar((prev) => [...prev, url])
+                              }
+                              aria-label={`Quitar foto ${idx + 1}`}
+                              className="absolute right-1 top-1 rounded bg-black/70 p-1 text-white hover:bg-[var(--brand-crimson)] cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </div>
+                      ))}
+                  </div>
                 ) : (
-                  <div className="flex h-44 items-center justify-center rounded-[var(--radius-control)] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-muted)] text-xs text-[var(--text-secondary)]">
-                    Aun sin foto de ticket
+                  <div className="flex h-28 items-center justify-center rounded-[var(--radius-control)] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-muted)] text-xs text-[var(--text-secondary)]">
+                    Sin fotos de mercaderia entregada en tienda
                   </div>
                 )}
+
                 {puedeCambiarEstado ? (
                   <div className="space-y-1">
                     <label
-                      htmlFor="input-foto-ticket"
+                      htmlFor="input-fotos-mercaderia"
                       className="text-xs font-medium text-[var(--text-secondary)]"
                     >
-                      {guiaEvidencia.guia.url_foto_ticket
-                        ? "Reemplazar foto de ticket"
-                        : "Subir foto de ticket (JPG/PNG/WEBP, max 5 MB)"}
+                      Adjuntar una o varias fotos de la entrega (PNG/JPG -&gt; WebP)
                     </label>
                     <Input
-                      id="input-foto-ticket"
+                      id="input-fotos-mercaderia"
                       type="file"
-                      accept="image/jpeg,image/png,image/webp"
+                      multiple
+                      accept={ACCEPT_IMAGENES_ESTANDAR}
                       onChange={(e) =>
-                        setArchivoFotoTicket(e.target.files?.[0] ?? null)
+                        setArchivosMercaderia(Array.from(e.target.files ?? []))
                       }
                     />
+                    {archivosMercaderia.length > 0 ? (
+                      <p className="text-[11px] font-medium text-[var(--brand-steel)]">
+                        {archivosMercaderia.length} foto(s) lista(s) para convertir a WebP y subir.
+                      </p>
+                    ) : null}
                   </div>
                 ) : null}
               </div>

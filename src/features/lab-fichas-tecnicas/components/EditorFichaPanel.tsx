@@ -13,19 +13,27 @@ import type {
   ProductoFichaLab,
 } from "../types";
 import { AtributoIconoSvg } from "./AtributoIconoSvg";
+import {
+  ACCEPT_IMAGENES_ESTANDAR,
+  convertirImagenAWebp,
+  esImagenPermitida,
+} from "../webp-utils";
 
-function leerLogoComoDataUrl(
+async function leerLogoComoDataUrl(
   archivo: File,
   onReady: (dataUrl: string) => void
-): void {
-  if (!archivo.type.startsWith("image/")) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    if (typeof reader.result === "string") {
-      onReady(reader.result);
-    }
-  };
-  reader.readAsDataURL(archivo);
+): Promise<void> {
+  if (!esImagenPermitida(archivo)) return;
+  try {
+    const res = await convertirImagenAWebp(archivo, {
+      maxAncho: 800,
+      maxAlto: 800,
+      calidad: 0.88,
+    });
+    onReady(res.dataUrl);
+  } catch {
+    // Silencioso si el archivo no se pudo decodificar
+  }
 }
 
 export function EditorFichaPanel({
@@ -175,7 +183,7 @@ export function EditorFichaPanel({
             <input
               ref={logoEmpRef}
               type="file"
-              accept="image/*"
+              accept={ACCEPT_IMAGENES_ESTANDAR}
               className="sr-only"
               onChange={(e) => {
                 const f = e.target.files?.[0];

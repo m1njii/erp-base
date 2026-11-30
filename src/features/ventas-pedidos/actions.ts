@@ -207,7 +207,10 @@ export async function listarBandejaVentasAction(
           .order("tipo_documento", { ascending: true })
       : Promise.resolve({ data: [], error: null }),
     (() => {
-      let qEst = supabase.from("v_pedidos_operativos").select("estado");
+      let qEst = supabase
+        .from("v_pedidos_operativos")
+        .select("estado")
+        .neq("estado", "LIBERADO");
       if (!habilitarBorradores) {
         qEst = qEst.neq("estado", "BORRADOR");
       }
@@ -267,7 +270,7 @@ export async function listarBandejaVentasAction(
     );
   }
 
-  if (!habilitarBorradores && f.estado === "BORRADOR") {
+  if ((!habilitarBorradores && f.estado === "BORRADOR") || f.estado === "LIBERADO") {
     return exito(
       {
         pedidos: [],
@@ -283,6 +286,7 @@ export async function listarBandejaVentasAction(
   let query = supabase
     .from("v_pedidos_operativos")
     .select("*")
+    .neq("estado", "LIBERADO")
     .order("fecha_emision", { ascending: false })
     .order("id", { ascending: false })
     .limit(f.limit + 1);
@@ -931,8 +935,17 @@ export async function guardarPedidoAction(
     receptor_nombre: d.cabecera.receptorNombre ?? null,
     receptor_dni: d.cabecera.receptorDni ?? null,
     agencia_transporte_id: d.cabecera.agenciaTransporteId ?? null,
+    tipo_transporte: d.cabecera.tipoTransporte,
     fecha_despacho_programada: d.cabecera.fechaDespachoProgramada ?? null,
   };
+
+  if (sesion.rol !== "ADMIN" && d.cabecera.tipoTransporte === "PUBLICO" && !d.pedidoId) {
+    return fallo({
+      codigo: "NO_AUTORIZADO",
+      mensajeUsuario: "Solo el rol ADMIN puede asignar transporte PUBLICO.",
+      reintentable: false,
+    });
+  }
 
   const pItems = d.items.map((it) => ({
     producto_id: it.productoId,

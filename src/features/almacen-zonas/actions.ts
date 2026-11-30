@@ -1071,6 +1071,9 @@ export async function listarReportesOperativosAction(
       facturados: number;
       separados: number;
       pendientes: number;
+      proformas: number;
+      liberados: number;
+      anulados: number;
       montoTotalUsd: number;
       montoTotalPen: number;
       adelantoSeparacionesUsd?: number;
@@ -1189,6 +1192,9 @@ export async function listarReportesOperativosAction(
   let facturados = 0;
   let separados = 0;
   let pendientes = 0;
+  let proformas = 0;
+  let liberados = 0;
+  let anulados = 0;
   let montoTotalUsd = 0;
   let montoTotalPen = 0;
   let adelantoSeparacionesUsd = 0;
@@ -1273,6 +1279,12 @@ export async function listarReportesOperativosAction(
         });
       } else if (est === "PENDIENTE_APROBACION" || est === "APROBADO") {
         pendientes += 1;
+      } else if (est === "PROFORMA") {
+        proformas += 1;
+      } else if (est === "LIBERADO") {
+        liberados += 1;
+      } else {
+        anulados += 1;
       }
     }
   }
@@ -1316,6 +1328,9 @@ export async function listarReportesOperativosAction(
     facturados: number;
     separados: number;
     pendientes: number;
+    proformas: number;
+    liberados: number;
+    anulados: number;
     montoTotalUsd: number;
     montoTotalPen: number;
     adelantoSeparacionesUsd?: number;
@@ -1326,6 +1341,9 @@ export async function listarReportesOperativosAction(
     facturados,
     separados,
     pendientes,
+    proformas,
+    liberados,
+    anulados,
     montoTotalUsd: Number(montoTotalUsd.toFixed(2)),
     montoTotalPen: Number(montoTotalPen.toFixed(2)),
     adelantoSeparacionesUsd: Number(adelantoSeparacionesUsd.toFixed(2)),

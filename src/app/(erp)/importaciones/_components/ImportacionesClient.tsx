@@ -1002,17 +1002,15 @@ export function ImportacionesClient({
               >
                 Color de Contenedor *
               </label>
-              <Select
+              <Input
                 id="imp-color-contenedor"
+                type="text"
                 value={colorContenedor}
-                onChange={(e) => setColorContenedor(e.target.value)}
-              >
-                {COLORES_CONTENEDOR.map((c) => (
-                  <option key={c.label} value={c.label}>
-                    {c.label}
-                  </option>
-                ))}
-              </Select>
+                onChange={(e) => setColorContenedor(e.target.value.toUpperCase())}
+                placeholder="Ej: AZUL MARINO, ROJO OXIDO, VERDE..."
+                maxLength={40}
+                required
+              />
             </div>
           </div>
 

@@ -29,7 +29,7 @@ function extraerPathStorage(valor: string | null | undefined): string | null {
 
 function construirUrlSegura(
   guiaId: string,
-  tipo: "guia" | "ticket",
+  tipo: "guia" | "ticket" | "mercaderia",
   storagePath: string
 ): string {
   const params = new URLSearchParams({
@@ -39,6 +39,11 @@ function construirUrlSegura(
     v: String(Date.now()),
   });
   return `/api/almacen/despachos/evidencia?${params.toString()}`;
+}
+
+function normalizarListaUrls(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((v): v is string => typeof v === "string" && v.length > 0);
 }
 
 export async function GET(request: NextRequest) {
@@ -58,7 +63,10 @@ export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
   const parsedGuia = UuidSchema.safeParse(sp.get("guiaId"));
   const tipo = sp.get("tipo");
-  if (!parsedGuia.success || (tipo !== "guia" && tipo !== "ticket")) {
+  if (
+    !parsedGuia.success ||
+    (tipo !== "guia" && tipo !== "ticket" && tipo !== "mercaderia")
+  ) {
     return NextResponse.json(
       fallo({
         codigo: "VALIDACION_FALLIDA",
@@ -72,7 +80,7 @@ export async function GET(request: NextRequest) {
   const supabase = await crearClienteSupabaseServer();
   const { data: guia, error } = await supabase
     .from("guias_remision")
-    .select("id, url_foto_guia, url_foto_ticket")
+    .select("id, url_foto_guia, url_foto_ticket, fotos_entrega_urls")
     .eq("id", parsedGuia.data)
     .maybeSingle();
 
@@ -87,11 +95,19 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const rawValor =
-    tipo === "guia"
-      ? (guia.url_foto_guia as string | null)
-      : (guia.url_foto_ticket as string | null);
-  const storagePath = extraerPathStorage(rawValor);
+  let storagePath: string | null = null;
+  if (tipo === "mercaderia") {
+    const requestedPath = sp.get("path");
+    const fotos = normalizarListaUrls(guia.fotos_entrega_urls);
+    const match = fotos.find((u) => extraerPathStorage(u) === requestedPath);
+    storagePath = match ? extraerPathStorage(match) : null;
+  } else {
+    const rawValor =
+      tipo === "guia"
+        ? (guia.url_foto_guia as string | null)
+        : (guia.url_foto_ticket as string | null);
+    storagePath = extraerPathStorage(rawValor);
+  }
   if (!storagePath) {
     return NextResponse.json(
       fallo({
@@ -168,23 +184,47 @@ export async function POST(request: NextRequest) {
     const fileGuia = fotoGuia instanceof File && fotoGuia.size > 0 ? fotoGuia : null;
     const fileTicket =
       fotoTicket instanceof File && fotoTicket.size > 0 ? fotoTicket : null;
+    const filesMercaderia = formData
+      .getAll("fotosMercaderia")
+      .filter((f): f is File => f instanceof File && f.size > 0);
 
-    if (!fileGuia && !fileTicket) {
+    let eliminarUrls: string[] = [];
+    const eliminarRaw = formData.get("eliminarFotosMercaderia");
+    if (typeof eliminarRaw === "string" && eliminarRaw.trim().length > 0) {
+      try {
+        const parsed = JSON.parse(eliminarRaw);
+        eliminarUrls = normalizarListaUrls(parsed);
+      } catch {
+        eliminarUrls = [];
+      }
+    }
+
+    if (
+      !fileGuia &&
+      !fileTicket &&
+      filesMercaderia.length === 0 &&
+      eliminarUrls.length === 0
+    ) {
       return NextResponse.json(
         fallo({
           codigo: "VALIDACION_FALLIDA",
           mensajeUsuario:
-            "Adjunta al menos una imagen (guia firmada/sellada o ticket).",
+            "Adjunta el documento (ticket + guia) o al menos una foto de la mercaderia entregada.",
           reintentable: false,
         }),
         { status: 400 }
       );
     }
 
-    for (const [etiqueta, archivo] of [
-      ["foto de la guia", fileGuia],
+    const validaciones: Array<readonly [string, File | null]> = [
+      ["foto de guia/ticket", fileGuia],
       ["foto del ticket", fileTicket],
-    ] as const) {
+      ...filesMercaderia.map(
+        (f, i) => [`foto de mercaderia #${i + 1}`, f] as const
+      ),
+    ];
+
+    for (const [etiqueta, archivo] of validaciones) {
       if (!archivo) continue;
       if (archivo.size > MAX_BYTES) {
         return NextResponse.json(
@@ -212,7 +252,7 @@ export async function POST(request: NextRequest) {
     const { data: guia, error: findErr } = await supabase
       .from("guias_remision")
       .select(
-        "id, almacen_origen_id, serie, correlativo, url_foto_guia, url_foto_ticket"
+        "id, almacen_origen_id, serie, correlativo, url_foto_guia, url_foto_ticket, fotos_entrega_urls"
       )
       .eq("id", parsedGuia.data)
       .maybeSingle();
@@ -252,6 +292,46 @@ export async function POST(request: NextRequest) {
     const admin = obtenerClienteSupabaseAdmin();
     let nuevaUrlGuia = (guia.url_foto_guia as string | null) ?? null;
     let nuevaUrlTicket = (guia.url_foto_ticket as string | null) ?? null;
+    const fotosActuales = normalizarListaUrls(guia.fotos_entrega_urls);
+    const eliminarSet = new Set(eliminarUrls);
+    const pathsAEliminar: string[] = [];
+    let nuevasFotosEntrega = fotosActuales.filter((u) => {
+      if (eliminarSet.has(u)) {
+        const p = extraerPathStorage(u);
+        if (p) pathsAEliminar.push(p);
+        return false;
+      }
+      return true;
+    });
+    if (pathsAEliminar.length > 0) {
+      await admin.storage.from(BUCKET_EVIDENCIAS).remove(pathsAEliminar);
+    }
+
+    for (let i = 0; i < filesMercaderia.length; i++) {
+      const f = filesMercaderia[i];
+      const ext = MIME_TO_EXT[f.type] ?? "webp";
+      const storagePath = `guias/${guia.id}/mercaderia-${Date.now()}-${i}.${ext}`;
+      const buf = Buffer.from(await f.arrayBuffer());
+      const { error: upErr } = await admin.storage
+        .from(BUCKET_EVIDENCIAS)
+        .upload(storagePath, buf, {
+          contentType: f.type,
+          upsert: true,
+        });
+      if (upErr) {
+        return NextResponse.json(
+          fallo({
+            codigo: "ERROR_STORAGE",
+            mensajeUsuario: `Error al subir foto de mercaderia: ${upErr.message}`,
+            reintentable: true,
+          }),
+          { status: 500 }
+        );
+      }
+      nuevasFotosEntrega.push(
+        construirUrlSegura(guia.id as string, "mercaderia", storagePath)
+      );
+    }
 
     if (fileGuia) {
       const ext = MIME_TO_EXT[fileGuia.type] ?? "jpg";
@@ -319,6 +399,7 @@ export async function POST(request: NextRequest) {
       .update({
         url_foto_guia: nuevaUrlGuia,
         url_foto_ticket: nuevaUrlTicket,
+        fotos_entrega_urls: nuevasFotosEntrega,
         evidencia_subida_en: ahoraIso,
         evidencia_subida_por: sesion.usuarioId,
       })
@@ -342,10 +423,12 @@ export async function POST(request: NextRequest) {
       estado_anterior: {
         url_foto_guia: guia.url_foto_guia,
         url_foto_ticket: guia.url_foto_ticket,
+        fotos_entrega_urls: fotosActuales,
       },
       estado_nuevo: {
         url_foto_guia: nuevaUrlGuia,
         url_foto_ticket: nuevaUrlTicket,
+        fotos_entrega_urls: nuevasFotosEntrega,
       },
     });
 
@@ -354,6 +437,7 @@ export async function POST(request: NextRequest) {
         guiaId: guia.id as string,
         urlFotoGuia: nuevaUrlGuia,
         urlFotoTicket: nuevaUrlTicket,
+        fotosEntregaUrls: nuevasFotosEntrega,
         evidenciaSubidaEn: ahoraIso,
       })
     );

@@ -279,9 +279,13 @@ export function EditorPedido({
   const pedidoInterno = esPedidoInterno(pedidoActual) ? pedidoActual : null;
   const esEditablePorEstado =
     !pedidoActual ||
-    ["BORRADOR", "PROFORMA", "SEPARADO", "PENDIENTE_APROBACION"].includes(
-      pedidoActual.estado
-    );
+    [
+      "BORRADOR",
+      "PROFORMA",
+      "SEPARADO",
+      "PENDIENTE_APROBACION",
+      "RECHAZADO",
+    ].includes(pedidoActual.estado);
   const editable = puedeCrearOEditar && esEditablePorEstado;
 
   // Estado de cabecera comercial, crediticia y logistica
@@ -324,6 +328,11 @@ export function EditorPedido({
     pedidoActual && "agencia_transporte_id" in pedidoActual
       ? pedidoActual.agencia_transporte_id ?? ""
       : ""
+  );
+  const [tipoTransporte, setTipoTransporte] = useState<"PRIVADO" | "PUBLICO">(
+    pedidoActual && "tipo_transporte" in pedidoActual && pedidoActual.tipo_transporte === "PUBLICO"
+      ? "PUBLICO"
+      : "PRIVADO"
   );
 
   const [condicionVenta, setCondicionVenta] = useState<"CONTADO" | "CREDITO">(
@@ -772,6 +781,7 @@ export function EditorPedido({
           receptorNombre: receptorNombre.trim() || undefined,
           receptorDni: receptorDni.trim() || undefined,
           agenciaTransporteId: agenciaTransporteId || null,
+          tipoTransporte,
           fechaDespachoProgramada: fechaDespachoProgramada || undefined,
         },
         items: lineas.map((l) => ({
@@ -1605,6 +1615,30 @@ export function EditorPedido({
                 placeholder="150101"
                 className="font-tabular"
               />
+            </div>
+
+            <div className="lg:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
+                Tipo de Transporte
+              </label>
+              <Select
+                disabled={!editable || !esAdmin}
+                value={tipoTransporte}
+                onChange={(e) =>
+                  setTipoTransporte(
+                    e.target.value === "PUBLICO" ? "PUBLICO" : "PRIVADO"
+                  )
+                }
+                aria-label="Tipo de transporte"
+              >
+                <option value="PRIVADO">Privado</option>
+                <option value="PUBLICO">Publico</option>
+              </Select>
+              {!esAdmin ? (
+                <p className="mt-0.5 text-[10px] text-[var(--text-secondary)]">
+                  Solo Admin cambia a Publico
+                </p>
+              ) : null}
             </div>
 
             <div className="lg:col-span-3">

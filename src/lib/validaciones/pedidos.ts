@@ -42,6 +42,7 @@ export const GuardarPedidoSchema = z.object({
     receptorNombre: z.string().trim().max(150).optional(),
     receptorDni: z.string().trim().max(12).optional(),
     agenciaTransporteId: UuidSchema.nullable().optional(),
+    tipoTransporte: z.enum(["PRIVADO", "PUBLICO"]).default("PRIVADO"),
     fechaDespachoProgramada: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
