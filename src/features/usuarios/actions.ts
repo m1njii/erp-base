@@ -280,7 +280,7 @@ export async function crearUsuarioAction(
     },
   });
 
-  invalidarMaestrosPedidoCache();
+  await invalidarMaestrosPedidoCache();
 
   return exito({
     id: perfilCreado.id as string,

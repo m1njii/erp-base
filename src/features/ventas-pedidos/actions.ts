@@ -1093,8 +1093,6 @@ const LimpiarBandejaSchema = z.object({
         "BORRADOR",
         "PROFORMA",
         "PENDIENTE_APROBACION",
-        "SEPARADO",
-        "APROBADO",
         "FACTURADO",
         "ANULADO",
         "RECHAZADO",

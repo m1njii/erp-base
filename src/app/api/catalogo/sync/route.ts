@@ -30,6 +30,7 @@ interface AuthResultado {
   empresaId: string;
   empresaNombre: string;
   usuarioId: string | null;
+  rol: "ADMIN" | "VENDEDOR" | "ALMACENERO" | "CAJA_CREDITOS" | "CLIENTE";
   origen: "API_TOKEN" | "SESION_INTERNA";
 }
 
@@ -90,6 +91,7 @@ async function autenticarEstudio(
       empresaId: match.empresa_id as string,
       empresaNombre: empObj?.razon_social ?? "Empresa ERP",
       usuarioId: null,
+      rol: "ADMIN" as const,
       origen: "API_TOKEN",
     };
   }
@@ -124,6 +126,7 @@ async function autenticarEstudio(
     empresaId,
     empresaNombre: (emp?.razon_social as string | undefined) ?? "Empresa ERP",
     usuarioId: sesionRes.datos.usuarioId,
+    rol: sesionRes.datos.rol,
     origen: "SESION_INTERNA",
   };
 }
@@ -328,7 +331,7 @@ export async function POST(request: NextRequest) {
 
     await admin.from("auditoria_eventos").insert({
       usuario_id: auth.usuarioId,
-      rol_ejecutor: auth.origen === "API_TOKEN" ? "ESTUDIO_EXTERNO_API" : "ADMIN",
+      rol_ejecutor: auth.rol,
       modulo: "CATALOGO_VISUAL",
       accion: tipoArchivo === "foto" ? "SUBIR_FOTO_API" : "SUBIR_AFICHE_API",
       entidad_tabla: "productos",

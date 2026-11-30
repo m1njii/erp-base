@@ -226,8 +226,6 @@ export function BandejaVentasClient({
     { value: "BORRADOR", label: "Borradores" },
     { value: "PROFORMA", label: "Proformas" },
     { value: "PENDIENTE_APROBACION", label: "Pendientes de Aprobacion" },
-    { value: "SEPARADO", label: "Separados" },
-    { value: "APROBADO", label: "Aprobados" },
     { value: "FACTURADO", label: "Facturados" },
     { value: "ANULADO", label: "Anulados" },
     { value: "RECHAZADO", label: "Rechazados" },
@@ -252,8 +250,6 @@ export function BandejaVentasClient({
           | "BORRADOR"
           | "PROFORMA"
           | "PENDIENTE_APROBACION"
-          | "SEPARADO"
-          | "APROBADO"
           | "FACTURADO"
           | "ANULADO"
           | "RECHAZADO"

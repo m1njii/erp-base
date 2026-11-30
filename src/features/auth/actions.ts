@@ -287,6 +287,7 @@ export async function iniciarSesionAction(
     cookieStore.set(COOKIE_TIENDA_ACTIVA, perfilDto.almacen_defecto_id, {
       httpOnly: true,
       sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
       path: "/",
     });
   } else {
@@ -391,6 +392,7 @@ export async function cambiarTiendaActivaAction(
   cookieStore.set(COOKIE_TIENDA_ACTIVA, almacenActivo.id, {
     httpOnly: true,
     sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
     path: "/",
   });
 

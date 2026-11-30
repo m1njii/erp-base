@@ -422,7 +422,7 @@ export async function guardarReceptorRapidoAction(
     return fallo(mapearErrorPostgres(error));
   }
 
-  invalidarMaestrosPedidoCache();
+  await invalidarMaestrosPedidoCache();
 
   return exito({
     id: data.id as string,
@@ -484,7 +484,7 @@ export async function crearAgenciaRapidaAction(
     return fallo(mapearErrorPostgres(error));
   }
 
-  invalidarMaestrosPedidoCache();
+  await invalidarMaestrosPedidoCache();
 
   return exito({
     id: data.id as string,
@@ -867,7 +867,7 @@ export async function registrarBitacoraAction(
     return fallo(mapearErrorPostgres(error));
   }
 
-  invalidarMaestrosPedidoCache();
+  await invalidarMaestrosPedidoCache();
 
   return exito({
     id: data.id as string,
@@ -1173,7 +1173,7 @@ export async function registrarPagoCobranzaAction(
 
   if (error) return fallo(mapearErrorPostgres(error));
 
-  invalidarMaestrosPedidoCache();
+  await invalidarMaestrosPedidoCache();
   return exito((data ?? {}) as Record<string, unknown>);
 }
 

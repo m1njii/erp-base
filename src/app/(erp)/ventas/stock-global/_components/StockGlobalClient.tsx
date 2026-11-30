@@ -122,6 +122,7 @@ export function StockGlobalClient({
   const [modalViajandoAbierto, setModalViajandoAbierto] = useState(false);
   const [modalFotoAbierto, setModalFotoAbierto] = useState(false);
   const [errorImagen, setErrorImagen] = useState(false);
+  const [failedCardImgs, setFailedCardImgs] = useState<Record<string, boolean>>({});
 
   const [fichaPreview, setFichaPreview] = useState<{
     titulo: string;
@@ -551,11 +552,17 @@ export function StockGlobalClient({
                     className="group flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-left transition-all hover:border-[var(--brand-steel)] hover:shadow-sm cursor-pointer"
                   >
                     <div className="aspect-square w-full overflow-hidden border-b border-[var(--border-subtle)] bg-white">
-                      {prod.url_foto ? (
+                      {prod.url_foto && !failedCardImgs[prod.id] ? (
                         /* eslint-disable-next-line @next/next/no-img-element */
                         <img
                           src={prod.url_foto}
                           alt={prod.descripcion}
+                          onError={() =>
+                            setFailedCardImgs((prev) => ({
+                              ...prev,
+                              [prod.id]: true,
+                            }))
+                          }
                           className="h-full w-full object-cover transition-transform group-hover:scale-105"
                         />
                       ) : (
