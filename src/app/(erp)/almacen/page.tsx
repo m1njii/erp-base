@@ -65,6 +65,15 @@ const SUBMODULOS_ALMACEN: SubmoduloAlmacenDef[] = [
     Icon: Truck,
   },
   {
+    id: "contenedores",
+    titulo: "Control de Contenedores",
+    descripcion:
+      "Registro fotografico de llegada, candado, voucher del proveedor, apertura y descarga.",
+    href: "/almacen/contenedores",
+    roles: ["ADMIN", "ALMACENERO", "VENDEDOR", "CAJA_CREDITOS"],
+    Icon: Package,
+  },
+  {
     id: "herramientas",
     titulo: "Herramientas de Almacen",
     descripcion:

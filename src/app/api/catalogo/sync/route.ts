@@ -142,7 +142,7 @@ export async function GET(request: NextRequest) {
   let prodQuery = admin
     .from("productos")
     .select(
-      "id, codigo, descripcion, marca, modelo, medida_busqueda, url_foto, url_ficha_tecnica, actualizado_en"
+      "id, codigo, descripcion, marca, modelo, medida_busqueda, url_foto, url_ficha_tecnica, url_ficha_tecnica_sin_logo, actualizado_en"
     )
     .eq("activo", true)
     .order("codigo", { ascending: true })
@@ -208,11 +208,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (tipoArchivo !== "foto" && tipoArchivo !== "ficha_tecnica") {
+    if (
+      tipoArchivo !== "foto" &&
+      tipoArchivo !== "ficha_tecnica" &&
+      tipoArchivo !== "ficha_tecnica_sin_logo"
+    ) {
       return responderJson(
         fallo({
           codigo: "VALIDACION_FALLIDA",
-          mensajeUsuario: "tipoArchivo debe ser 'foto' o 'ficha_tecnica'.",
+          mensajeUsuario:
+            "tipoArchivo debe ser 'foto', 'ficha_tecnica' o 'ficha_tecnica_sin_logo'.",
           reintentable: false,
         }),
         400
@@ -256,7 +261,9 @@ export async function POST(request: NextRequest) {
     const admin = obtenerClienteSupabaseAdmin();
     const { data: prod, error: errProd } = await admin
       .from("productos")
-      .select("id, codigo, descripcion, url_foto, url_ficha_tecnica")
+      .select(
+        "id, codigo, descripcion, url_foto, url_ficha_tecnica, url_ficha_tecnica_sin_logo"
+      )
       .eq("codigo", codigoSku)
       .maybeSingle();
 
@@ -297,9 +304,18 @@ export async function POST(request: NextRequest) {
       .getPublicUrl(storagePath);
     const urlPublica = pubData.publicUrl;
 
-    const campo = tipoArchivo === "foto" ? "url_foto" : "url_ficha_tecnica";
+    const campo =
+      tipoArchivo === "foto"
+        ? "url_foto"
+        : tipoArchivo === "ficha_tecnica_sin_logo"
+          ? "url_ficha_tecnica_sin_logo"
+          : "url_ficha_tecnica";
     const valorAnterior =
-      tipoArchivo === "foto" ? prod.url_foto : prod.url_ficha_tecnica;
+      tipoArchivo === "foto"
+        ? prod.url_foto
+        : tipoArchivo === "ficha_tecnica_sin_logo"
+          ? prod.url_ficha_tecnica_sin_logo
+          : prod.url_ficha_tecnica;
 
     const { error: errUpd } = await admin
       .from("productos")

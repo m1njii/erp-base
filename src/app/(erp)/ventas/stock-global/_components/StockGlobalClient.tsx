@@ -4,8 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   CheckCircle2,
+  Download,
   ExternalLink,
+  Eye,
   FilePlus2,
   FileText,
   ImageOff,
@@ -18,6 +21,7 @@ import {
   Warehouse,
   ZoomIn,
 } from "lucide-react";
+import { descargarImagenComoJpg } from "@/lib/imagen-webp";
 import { obtenerContextoOperativo } from "@/features/caja-tc/actions";
 import {
   buscarStockGlobalAction,
@@ -62,6 +66,28 @@ function formatearEtiquetaSpec(clave: string): string {
     .replace(/\b\w/g, (l) => l.toUpperCase());
 }
 
+function obtenerYoutubeEmbedUrl(url: string): string | null {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, "").toLowerCase();
+    let videoId: string | null = null;
+    if (host === "youtu.be") {
+      videoId = u.pathname.split("/").filter(Boolean)[0] ?? null;
+    } else if (host === "youtube.com" || host === "m.youtube.com") {
+      if (u.pathname.startsWith("/watch")) {
+        videoId = u.searchParams.get("v");
+      } else if (u.pathname.startsWith("/shorts/")) {
+        videoId = u.pathname.split("/")[2] ?? null;
+      } else if (u.pathname.startsWith("/embed/")) {
+        videoId = u.pathname.split("/")[2] ?? null;
+      }
+    }
+    return videoId ? `https://www.youtube.com/embed/${videoId}` : null;
+  } catch {
+    return null;
+  }
+}
+
 export function StockGlobalClient({
   contextoInicial,
   datosIniciales,
@@ -91,15 +117,22 @@ export function StockGlobalClient({
   const [sugerenciasAbiertas, setSugerenciasAbiertas] = useState(false);
   const [productoSeleccionadoId, setProductoSeleccionadoId] = useState<
     string | null
-  >(
-    productoIdInicial ??
-      datosIniciales.productos[0]?.id ??
-      null
-  );
+  >(productoIdInicial ?? null);
   const [modalViajandoAbierto, setModalViajandoAbierto] = useState(false);
   const [modalFotoAbierto, setModalFotoAbierto] = useState(false);
   const [errorImagen, setErrorImagen] = useState(false);
 
+  const [fichaPreview, setFichaPreview] = useState<{
+    titulo: string;
+    url: string;
+    nombreDescarga: string;
+  } | null>(null);
+  const [videoPreview, setVideoPreview] = useState<{
+    titulo: string;
+    url: string;
+  } | null>(null);
+  const [descargandoJpg, setDescargandoJpg] = useState(false);
+  const [errorDescargaJpg, setErrorDescargaJpg] = useState<string | null>(null);
   const buscadorRef = useRef<HTMLDivElement>(null);
   const inputBusquedaRef = useRef<HTMLInputElement>(null);
 
@@ -162,12 +195,32 @@ export function StockGlobalClient({
   );
 
   const productoActivo = useMemo(() => {
-    if (productos.length === 0) return null;
-    if (productoSeleccionadoId) {
-      const encontrado = productos.find((p) => p.id === productoSeleccionadoId);
-      if (encontrado) return encontrado;
+    if (productos.length === 0 || !productoSeleccionadoId) return null;
+    return productos.find((p) => p.id === productoSeleccionadoId) ?? null;
+  }, [productos, productoSeleccionadoId]);
+
+  const seleccionarProducto = (prod: ProductoStockGlobalDTO | null) => {
+    setProductoSeleccionadoId(prod ? prod.id : null);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (prod) {
+        url.searchParams.set("sku", prod.codigo);
+      } else {
+        url.searchParams.delete("sku");
+      }
+      window.history.replaceState({}, "", url.toString());
     }
-    return productos[0] ?? null;
+  };
+
+  useEffect(() => {
+    if (typeof window === "undefined" || productos.length === 0) return;
+    const skuParam = new URLSearchParams(window.location.search).get("sku");
+    if (skuParam && !productoSeleccionadoId) {
+      const match = productos.find(
+        (p) => p.codigo.toUpperCase() === skuParam.trim().toUpperCase()
+      );
+      if (match) setProductoSeleccionadoId(match.id);
+    }
   }, [productos, productoSeleccionadoId]);
 
   useEffect(() => {
@@ -376,7 +429,7 @@ export function StockGlobalClient({
                       role="option"
                       aria-selected={activo}
                       onClick={() => {
-                        setProductoSeleccionadoId(prod.id);
+                        seleccionarProducto(prod);
                         setSugerenciasAbiertas(false);
                       }}
                       className={cn(
@@ -431,7 +484,7 @@ export function StockGlobalClient({
                   <button
                     key={prod.id}
                     type="button"
-                    onClick={() => setProductoSeleccionadoId(prod.id)}
+                    onClick={() => seleccionarProducto(prod)}
                     className={cn(
                       "shrink-0 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer",
                       seleccionado
@@ -468,13 +521,148 @@ export function StockGlobalClient({
             void refetch();
           }}
         />
-      ) : !productoActivo ? (
+      ) : productos.length === 0 ? (
         <EmptyState
           title="Sin productos coincidentes"
           description="Prueba buscando por otro codigo, especificacion (ej. 18V / 850W), marca o descripcion."
         />
+      ) : !productoActivo ? (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-base">
+                  Catalogo de Productos ({productos.length})
+                </CardTitle>
+                <CardDescription>
+                  Selecciona un producto para ver su ficha detallada, precios, stock por sede y ficha multimedia.
+                </CardDescription>
+              </div>
+              <Badge variant="steel" className="font-tabular">
+                {productos.length} en vista
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0 sm:p-4 sm:pt-0">
+            <div className="hidden overflow-x-auto md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-16">Foto</TableHead>
+                    <TableHead className="w-28">SKU</TableHead>
+                    <TableHead>Producto</TableHead>
+                    <TableHead>Marca / Categoria</TableHead>
+                    <TableHead className="text-right">Stock Global</TableHead>
+                    <TableHead className="text-right">Accion</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {productos.map((prod) => (
+                    <TableRow
+                      key={prod.id}
+                      onClick={() => seleccionarProducto(prod)}
+                      className="cursor-pointer hover:bg-[var(--bg-muted)]"
+                    >
+                      <TableCell>
+                        {prod.url_foto ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={prod.url_foto}
+                            alt={prod.descripcion}
+                            className="h-11 w-11 rounded border border-[var(--border-subtle)] bg-white object-contain p-0.5"
+                          />
+                        ) : (
+                          <div className="flex h-11 w-11 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)]">
+                            <Package className="h-4 w-4" aria-hidden="true" />
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="font-tabular text-xs font-bold text-[var(--brand-crimson)]">
+                        {prod.codigo}
+                      </TableCell>
+                      <TableCell className="max-w-xs">
+                        <p className="truncate font-semibold text-[var(--text-primary)]">
+                          {prod.descripcion}
+                        </p>
+                      </TableCell>
+                      <TableCell className="text-xs text-[var(--text-secondary)]">
+                        {prod.marca} · {prod.categoria_nombre}
+                      </TableCell>
+                      <TableCell className="text-right font-tabular">
+                        <Badge
+                          variant={
+                            prod.stockTotalDisponible > 0 ? "success" : "danger"
+                          }
+                        >
+                          {prod.stockTotalDisponible} unid.
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            seleccionarProducto(prod);
+                          }}
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Ver detalle</span>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 p-3 md:hidden">
+              {productos.map((prod) => (
+                <button
+                  key={prod.id}
+                  type="button"
+                  onClick={() => seleccionarProducto(prod)}
+                  className="flex items-center gap-3 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-left"
+                >
+                  {prod.url_foto ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={prod.url_foto}
+                      alt={prod.descripcion}
+                      className="h-12 w-12 shrink-0 rounded border border-[var(--border-subtle)] bg-white object-contain p-0.5"
+                    />
+                  ) : (
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-muted)]">
+                      <Package className="h-5 w-5 text-[var(--text-secondary)]" aria-hidden="true" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                      {prod.descripcion}
+                    </p>
+                    <p className="font-tabular text-xs text-[var(--text-secondary)]">
+                      {prod.codigo} · Stock: {prod.stockTotalDisponible}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
       ) : (
         <div className="space-y-5">
+          <div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => seleccionarProducto(null)}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Volver al catalogo ({productos.length})</span>
+            </Button>
+          </div>
           {/* Ficha Principal del Producto Seleccionado */}
           <Card className="border-[var(--brand-crimson)]/25">
             <CardContent className="p-4 sm:p-5">
@@ -816,35 +1004,66 @@ export function StockGlobalClient({
                     )}
                   </div>
 
-                  {/* Ficha tecnica + Videos tecnicos */}
+                  {/* Ficha tecnica (Con Logo / Sin Logo) + Video tecnico */}
                   <div className="flex flex-wrap gap-2">
-                    {productoActivo.url_ficha_tecnica ? (
-                      <a
-                        href={productoActivo.url_ficha_tecnica}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-10 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--brand-steel)] hover:bg-[var(--bg-muted)]"
-                      >
-                        <FileText className="h-4 w-4" aria-hidden="true" />
-                        <span>Ver Ficha Tecnica</span>
-                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                      </a>
-                    ) : (
-                      <Badge variant="neutral">Sin ficha tecnica PDF/img</Badge>
-                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!productoActivo.url_ficha_tecnica}
+                      onClick={() =>
+                        productoActivo.url_ficha_tecnica &&
+                        setFichaPreview({
+                          titulo: `Ficha Tecnica Con Logo — ${productoActivo.codigo}`,
+                          url: productoActivo.url_ficha_tecnica,
+                          nombreDescarga: `${productoActivo.codigo}-ficha-con-logo.jpg`,
+                        })
+                      }
+                    >
+                      <FileText className="h-4 w-4 text-[var(--brand-steel)]" aria-hidden="true" />
+                      <span>Ver ficha tecnica con logo</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!productoActivo.url_ficha_tecnica_sin_logo}
+                      onClick={() =>
+                        productoActivo.url_ficha_tecnica_sin_logo &&
+                        setFichaPreview({
+                          titulo: `Ficha Tecnica Sin Logo — ${productoActivo.codigo}`,
+                          url: productoActivo.url_ficha_tecnica_sin_logo,
+                          nombreDescarga: `${productoActivo.codigo}-ficha-sin-logo.jpg`,
+                        })
+                      }
+                    >
+                      <FileText className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
+                      <span>Ver ficha tecnica sin logo</span>
+                    </Button>
 
                     {productoActivo.urls_video.map((url, idx) => (
-                      <a
+                      <Button
                         key={`${url}-${idx}`}
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-10 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--brand-crimson)]/40 bg-[var(--brand-crimson-soft)] px-3 py-2 text-xs font-semibold text-[var(--brand-crimson)] hover:opacity-90"
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="border-[var(--brand-crimson)]/40 bg-[var(--brand-crimson-soft)] text-[var(--brand-crimson)] hover:opacity-90"
+                        onClick={() =>
+                          setVideoPreview({
+                            titulo: `Video Tecnico ${
+                              productoActivo.urls_video.length > 1 ? idx + 1 : ""
+                            } — ${productoActivo.codigo}`.trim(),
+                            url,
+                          })
+                        }
                       >
                         <PlayCircle className="h-4 w-4" aria-hidden="true" />
-                        <span>Video Tecnico {idx + 1}</span>
-                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                      </a>
+                        <span>
+                          Video tecnico
+                          {productoActivo.urls_video.length > 1 ? ` ${idx + 1}` : ""}
+                        </span>
+                      </Button>
                     ))}
                   </div>
 
@@ -963,16 +1182,164 @@ export function StockGlobalClient({
               className="max-h-[70dvh] w-auto rounded-lg object-contain"
             />
             {productoActivo.url_ficha_tecnica ? (
-              <a
-                href={productoActivo.url_ficha_tecnica}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand-steel)] underline"
+              <button
+                type="button"
+                onClick={() => {
+                  setModalFotoAbierto(false);
+                  setFichaPreview({
+                    titulo: `Ficha Tecnica Con Logo — ${productoActivo.codigo}`,
+                    url: productoActivo.url_ficha_tecnica!,
+                    nombreDescarga: `${productoActivo.codigo}-ficha-con-logo.jpg`,
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand-steel)] underline cursor-pointer"
               >
                 <span>Abrir ficha tecnica completa</span>
                 <ExternalLink className="h-4 w-4" aria-hidden="true" />
-              </a>
+              </button>
             ) : null}
+          </div>
+        ) : null}
+      </Dialog>
+
+      {/* Modal Vista Previa Ficha Tecnica + Descarga JPG */}
+      <Dialog
+        open={Boolean(fichaPreview)}
+        onClose={() => {
+          setFichaPreview(null);
+          setErrorDescargaJpg(null);
+        }}
+        title={fichaPreview?.titulo ?? "Vista Previa Ficha Tecnica"}
+        className="md:max-w-3xl"
+        footer={
+          fichaPreview ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setFichaPreview(null)}
+              >
+                Cerrar
+              </Button>
+              {!fichaPreview.url.toLowerCase().endsWith(".pdf") ? (
+                <Button
+                  type="button"
+                  variant="brand"
+                  loading={descargandoJpg}
+                  onClick={async () => {
+                    setErrorDescargaJpg(null);
+                    setDescargandoJpg(true);
+                    try {
+                      await descargarImagenComoJpg(
+                        fichaPreview.url,
+                        fichaPreview.nombreDescarga
+                      );
+                    } catch (err) {
+                      setErrorDescargaJpg(
+                        err instanceof Error
+                          ? err.message
+                          : "No se pudo convertir la ficha a JPG."
+                      );
+                    } finally {
+                      setDescargandoJpg(false);
+                    }
+                  }}
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  <span>Descargar JPG</span>
+                </Button>
+              ) : (
+                <a
+                  href={fichaPreview.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-[var(--radius-control)] bg-[var(--brand-crimson)] px-4 text-xs font-semibold text-white"
+                >
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  <span>Abrir PDF</span>
+                </a>
+              )}
+            </>
+          ) : null
+        }
+      >
+        {fichaPreview ? (
+          <div className="space-y-3">
+            {errorDescargaJpg ? (
+              <div
+                role="alert"
+                className="rounded-[var(--radius-control)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-fg)]"
+              >
+                {errorDescargaJpg}
+              </div>
+            ) : null}
+            <div className="flex justify-center overflow-hidden rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-2">
+              {fichaPreview.url.toLowerCase().endsWith(".pdf") ? (
+                <iframe
+                  src={fichaPreview.url}
+                  title={fichaPreview.titulo}
+                  className="h-[65dvh] w-full rounded bg-white"
+                />
+              ) : (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={fichaPreview.url}
+                  alt={fichaPreview.titulo}
+                  className="max-h-[68dvh] w-auto rounded object-contain bg-white"
+                />
+              )}
+            </div>
+          </div>
+        ) : null}
+      </Dialog>
+
+      {/* Modal Vista Previa Video Tecnico (YouTube) */}
+      <Dialog
+        open={Boolean(videoPreview)}
+        onClose={() => setVideoPreview(null)}
+        title={videoPreview?.titulo ?? "Video Tecnico"}
+        className="md:max-w-3xl"
+        footer={
+          videoPreview ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setVideoPreview(null)}
+              >
+                Cerrar
+              </Button>
+              <a
+                href={videoPreview.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-10 items-center gap-2 rounded-[var(--radius-control)] bg-[var(--brand-crimson)] px-4 text-xs font-semibold text-white hover:bg-[var(--brand-crimson-hover)]"
+              >
+                <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                <span>Abrir en YouTube</span>
+              </a>
+            </>
+          ) : null
+        }
+      >
+        {videoPreview ? (
+          <div className="space-y-3">
+            {obtenerYoutubeEmbedUrl(videoPreview.url) ? (
+              <div className="aspect-video w-full overflow-hidden rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-black">
+                <iframe
+                  src={obtenerYoutubeEmbedUrl(videoPreview.url)!}
+                  title={videoPreview.titulo}
+                  className="h-full w-full"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              </div>
+            ) : (
+              <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-4 text-center text-xs text-[var(--text-secondary)]">
+                Vista previa embebida no disponible para este enlace. Usa el boton
+                &quot;Abrir en YouTube&quot; para verlo en nueva pestana.
+              </div>
+            )}
           </div>
         ) : null}
       </Dialog>

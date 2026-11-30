@@ -118,6 +118,7 @@ export interface ProductoStockGlobalDTO {
   especificaciones: Record<string, unknown>;
   url_foto: string | null;
   url_ficha_tecnica: string | null;
+  url_ficha_tecnica_sin_logo: string | null;
   urls_video: string[];
   stockTotalDisponible: number;
   stockTotalFisico: number;
@@ -181,7 +182,7 @@ export async function buscarStockGlobalAction(
   let prodQuery = supabase
     .from("productos")
     .select(
-      "id, codigo, codigo_proveedor, descripcion, marca, modelo, medida_busqueda, atributo_primario, atributo_secundario, atributo_terciario, aplicacion, peso_kg, cubicaje, categoria_id, especificaciones, url_foto, url_ficha_tecnica, urls_video, categorias(id, codigo, nombre, esquema_atributos)"
+      "id, codigo, codigo_proveedor, descripcion, marca, modelo, medida_busqueda, atributo_primario, atributo_secundario, atributo_terciario, aplicacion, peso_kg, cubicaje, categoria_id, especificaciones, url_foto, url_ficha_tecnica, url_ficha_tecnica_sin_logo, urls_video, categorias(id, codigo, nombre, esquema_atributos)"
     )
     .eq("activo", true)
     .order("codigo", { ascending: true })
@@ -436,6 +437,8 @@ export async function buscarStockGlobalAction(
         (p.especificaciones as Record<string, unknown> | null) ?? {},
       url_foto: (p.url_foto as string | null) ?? null,
       url_ficha_tecnica: (p.url_ficha_tecnica as string | null) ?? null,
+      url_ficha_tecnica_sin_logo:
+        (p.url_ficha_tecnica_sin_logo as string | null) ?? null,
       urls_video: videosRaw,
       stockTotalDisponible,
       stockTotalFisico,
@@ -484,6 +487,7 @@ export interface CatalogoProductoDetalleDTO {
   especificaciones: Record<string, unknown>;
   url_foto: string | null;
   url_ficha_tecnica: string | null;
+  url_ficha_tecnica_sin_logo: string | null;
   urls_video: string[];
   publicado_portal: boolean;
   activo: boolean;
@@ -575,7 +579,7 @@ export async function listarCatalogoProductosAction(
   let query = supabase
     .from("productos")
     .select(
-      "id, codigo, codigo_proveedor, codigo_sunat, categoria_id, descripcion, marca, modelo, medida_busqueda, atributo_primario, atributo_secundario, atributo_terciario, aplicacion, unidad_medida_sunat, peso_kg, cubicaje, moneda_origen, afecto_percepcion, perucompras, garantia_meses, voltaje_nominal, potencia_nominal, especificaciones, url_foto, url_ficha_tecnica, urls_video, publicado_portal, activo, creado_en, actualizado_en",
+      "id, codigo, codigo_proveedor, codigo_sunat, categoria_id, descripcion, marca, modelo, medida_busqueda, atributo_primario, atributo_secundario, atributo_terciario, aplicacion, unidad_medida_sunat, peso_kg, cubicaje, moneda_origen, afecto_percepcion, perucompras, garantia_meses, voltaje_nominal, potencia_nominal, especificaciones, url_foto, url_ficha_tecnica, url_ficha_tecnica_sin_logo, urls_video, publicado_portal, activo, creado_en, actualizado_en",
       { count: "exact" }
     )
     .order("codigo", { ascending: true })
@@ -732,6 +736,8 @@ export async function listarCatalogoProductosAction(
         (r.especificaciones as Record<string, unknown> | null) ?? {},
       url_foto: (r.url_foto as string | null) ?? null,
       url_ficha_tecnica: (r.url_ficha_tecnica as string | null) ?? null,
+      url_ficha_tecnica_sin_logo:
+        (r.url_ficha_tecnica_sin_logo as string | null) ?? null,
       urls_video: videosRaw,
       publicado_portal: Boolean(r.publicado_portal),
       activo: Boolean(r.activo),

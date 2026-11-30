@@ -1,18 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
   CheckCircle2,
   CloudUpload,
   FlaskConical,
+  FolderUp,
   Link2,
   Plus,
   RefreshCw,
   RotateCcw,
   Trash2,
 } from "lucide-react";
+import {
+  ACCEPT_IMAGENES_ESTANDAR,
+  convertirArchivoAWebp,
+  esImagenPermitida,
+} from "@/lib/imagen-webp";
+import { Dialog } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,6 +46,27 @@ interface ProductoErpRemoto {
   modelo: string | null;
   url_foto: string | null;
   url_ficha_tecnica: string | null;
+  url_ficha_tecnica_sin_logo?: string | null;
+}
+
+interface ItemCargaMasiva {
+  archivo: File;
+  skuDetectado: string;
+  tipoDestino: "ficha_tecnica" | "ficha_tecnica_sin_logo";
+  producto: ProductoErpRemoto | null;
+  sobreescribe: boolean;
+  estado: "LISTO" | "SKU_NO_ENCONTRADO" | "SUBIENDO" | "OK" | "ERROR";
+  mensaje?: string;
+}
+
+function extraerSkuDesdeNombre(nombreArchivo: string): string {
+  const sinExt = nombreArchivo.replace(/\.[^/.]+$/, "").trim();
+  const sinSufijo = sinExt
+    .replace(/([_-](sin[_-]?logo|con[_-]?logo))$/i, "")
+    .trim();
+  const matchOcho = sinSufijo.match(/([0-9]{8})/);
+  if (matchOcho) return matchOcho[1];
+  return sinSufijo.toUpperCase();
 }
 
 const STORAGE_CONEXIONES_KEY = "erp_estudio_multicliente_conexiones_v1";
@@ -74,6 +102,16 @@ export function LabFichasStudio() {
   const [subiendoTipo, setSubiendoTipo] = useState<"foto" | "ficha_tecnica" | null>(null);
   const [errorSync, setErrorSync] = useState<string | null>(null);
   const [okSync, setOkSync] = useState<string | null>(null);
+
+  // Carga masiva por SKU
+  const inputMasivoRef = useRef<HTMLInputElement>(null);
+  const [modalMasivoAbierto, setModalMasivoAbierto] = useState(false);
+  const [modoMasivo, setModoMasivo] = useState<
+    "ficha_tecnica" | "ficha_tecnica_sin_logo"
+  >("ficha_tecnica");
+  const [itemsMasivos, setItemsMasivos] = useState<ItemCargaMasiva[]>([]);
+  const [subiendoMasivo, setSubiendoMasivo] = useState(false);
+  const [progresoMasivo, setProgresoMasivo] = useState({ actual: 0, total: 0 });
 
   useEffect(() => {
     setEstado(cargarEstadoLab());
@@ -311,6 +349,153 @@ export function LabFichasStudio() {
     } finally {
       setSubiendoTipo(null);
     }
+  };
+
+  const prepararArchivosMasivos = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const mapaSkus = new Map(
+      skusRemotos.map((p) => [p.codigo.toUpperCase(), p])
+    );
+
+    const lista: ItemCargaMasiva[] = Array.from(files)
+      .filter((f) => esImagenPermitida(f))
+      .map((archivo) => {
+        const lower = archivo.name.toLowerCase();
+        const tipoDestino: "ficha_tecnica" | "ficha_tecnica_sin_logo" =
+          /([_-]sin[_-]?logo)\.[^/.]+$/i.test(lower)
+            ? "ficha_tecnica_sin_logo"
+            : /([_-]con[_-]?logo)\.[^/.]+$/i.test(lower)
+              ? "ficha_tecnica"
+              : modoMasivo;
+        const skuDetectado = extraerSkuDesdeNombre(archivo.name);
+        const prod = mapaSkus.get(skuDetectado) ?? null;
+        const sobreescribe = Boolean(
+          prod &&
+            (tipoDestino === "ficha_tecnica_sin_logo"
+              ? prod.url_ficha_tecnica_sin_logo
+              : prod.url_ficha_tecnica)
+        );
+        return {
+          archivo,
+          skuDetectado,
+          tipoDestino,
+          producto: prod,
+          sobreescribe,
+          estado: prod ? "LISTO" : "SKU_NO_ENCONTRADO",
+        };
+      });
+
+    setItemsMasivos(lista);
+  };
+
+  const ejecutarCargaMasiva = async () => {
+    if (!conexionActiva) return;
+    const validos = itemsMasivos
+      .map((it, idx) => ({ it, idx }))
+      .filter(({ it }) => it.estado === "LISTO");
+    if (validos.length === 0) return;
+
+    setSubiendoMasivo(true);
+    setProgresoMasivo({ actual: 0, total: validos.length });
+    let completados = 0;
+
+    const procesarUno = async (item: ItemCargaMasiva, idx: number) => {
+      setItemsMasivos((prev) =>
+        prev.map((x, i) => (i === idx ? { ...x, estado: "SUBIENDO" } : x))
+      );
+      try {
+        const webp = await convertirArchivoAWebp(item.archivo, {
+          maxAncho: 1600,
+          maxAlto: 1800,
+          calidad: 0.86,
+        });
+        const fd = new FormData();
+        fd.append("file", webp.file);
+        fd.append("codigoSku", item.skuDetectado);
+        fd.append("tipoArchivo", item.tipoDestino);
+        fd.append(
+          "notas",
+          `Carga masiva WebP (${item.tipoDestino}) desde Estudio Externo`
+        );
+
+        const headers: Record<string, string> = {};
+        if (conexionActiva.token.trim()) {
+          headers.Authorization = `Bearer ${conexionActiva.token.trim()}`;
+        }
+
+        const res = await fetch(`${conexionActiva.baseUrl}/api/catalogo/sync`, {
+          method: "POST",
+          headers,
+          body: fd,
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          datos?: { urlPublica?: string };
+          error?: { mensajeUsuario?: string };
+        };
+
+        if (!res.ok || !json.ok) {
+          setItemsMasivos((prev) =>
+            prev.map((x, i) =>
+              i === idx
+                ? {
+                    ...x,
+                    estado: "ERROR",
+                    mensaje: json.error?.mensajeUsuario ?? "Error al subir",
+                  }
+                : x
+            )
+          );
+          return;
+        }
+
+        const urlPublica = json.datos?.urlPublica ?? null;
+        setSkusRemotos((prev) =>
+          prev.map((p) =>
+            p.codigo === item.skuDetectado
+              ? {
+                  ...p,
+                  url_ficha_tecnica:
+                    item.tipoDestino === "ficha_tecnica"
+                      ? urlPublica ?? p.url_ficha_tecnica
+                      : p.url_ficha_tecnica,
+                  url_ficha_tecnica_sin_logo:
+                    item.tipoDestino === "ficha_tecnica_sin_logo"
+                      ? urlPublica ?? p.url_ficha_tecnica_sin_logo
+                      : p.url_ficha_tecnica_sin_logo,
+                }
+              : p
+          )
+        );
+        setSubidasMes((prev) => (prev !== null ? prev + 1 : 1));
+        setItemsMasivos((prev) =>
+          prev.map((x, i) => (i === idx ? { ...x, estado: "OK" } : x))
+        );
+      } catch (err) {
+        setItemsMasivos((prev) =>
+          prev.map((x, i) =>
+            i === idx
+              ? {
+                  ...x,
+                  estado: "ERROR",
+                  mensaje:
+                    err instanceof Error ? err.message : "Error WebP/red",
+                }
+              : x
+          )
+        );
+      } finally {
+        completados += 1;
+        setProgresoMasivo({ actual: completados, total: validos.length });
+      }
+    };
+
+    // Lotes de 3 en paralelo
+    for (let i = 0; i < validos.length; i += 3) {
+      const lote = validos.slice(i, i + 3);
+      await Promise.all(lote.map(({ it, idx }) => procesarUno(it, idx)));
+    }
+    setSubiendoMasivo(false);
   };
 
   const crearNuevoSkuDemo = () => {
@@ -594,6 +779,18 @@ export function LabFichasStudio() {
               </div>
               <Button
                 type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setItemsMasivos([]);
+                  setModalMasivoAbierto(true);
+                }}
+              >
+                <FolderUp className="h-4 w-4" aria-hidden="true" />
+                <span>Carga Masiva por SKU</span>
+              </Button>
+              <Button
+                type="button"
                 variant="primary"
                 size="sm"
                 disabled={subiendoTipo !== null}
@@ -643,6 +840,147 @@ export function LabFichasStudio() {
           </div>
         </div>
       </main>
+
+      {/* Modal Carga Masiva de Fichas Tecnicas por SKU */}
+      <Dialog
+        open={modalMasivoAbierto}
+        onClose={() => {
+          if (!subiendoMasivo) setModalMasivoAbierto(false);
+        }}
+        title="Carga Masiva de Fichas Tecnicas por SKU"
+        description="Selecciona multiples imagenes (PNG/JPG/JPEG/WebP) nombradas con el SKU (ej: 10100102.png o 10100102_SINLOGO.jpg)."
+        className="md:max-w-3xl"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={subiendoMasivo}
+              onClick={() => setModalMasivoAbierto(false)}
+            >
+              Cerrar
+            </Button>
+            <Button
+              type="button"
+              variant="brand"
+              loading={subiendoMasivo}
+              disabled={
+                subiendoMasivo ||
+                itemsMasivos.filter((i) => i.estado === "LISTO").length === 0
+              }
+              onClick={ejecutarCargaMasiva}
+            >
+              <CloudUpload className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {subiendoMasivo
+                  ? `Subiendo ${progresoMasivo.actual}/${progresoMasivo.total}...`
+                  : `Convertir a WebP y Subir (${
+                      itemsMasivos.filter((i) => i.estado === "LISTO").length
+                    })`}
+              </span>
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                Destino por defecto
+              </label>
+              <Select
+                value={modoMasivo}
+                disabled={subiendoMasivo}
+                onChange={(e) =>
+                  setModoMasivo(
+                    e.target.value === "ficha_tecnica_sin_logo"
+                      ? "ficha_tecnica_sin_logo"
+                      : "ficha_tecnica"
+                  )
+                }
+              >
+                <option value="ficha_tecnica">Ficha Con Logo (url_ficha_tecnica)</option>
+                <option value="ficha_tecnica_sin_logo">
+                  Ficha Sin Logo (url_ficha_tecnica_sin_logo)
+                </option>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                Seleccionar archivos ({skusRemotos.length} SKUs en catalogo)
+              </label>
+              <input
+                ref={inputMasivoRef}
+                type="file"
+                multiple
+                accept={ACCEPT_IMAGENES_ESTANDAR}
+                className="sr-only"
+                onChange={(e) => {
+                  prepararArchivosMasivos(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={subiendoMasivo}
+                onClick={() => inputMasivoRef.current?.click()}
+                className="w-full"
+              >
+                <FolderUp className="h-4 w-4" aria-hidden="true" />
+                <span>Elegir Imagenes por SKU</span>
+              </Button>
+            </div>
+          </div>
+
+          {itemsMasivos.length > 0 ? (
+            <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-subtle)] p-2.5">
+              {itemsMasivos.map((it, idx) => (
+                <div
+                  key={`${it.archivo.name}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-[var(--text-primary)]">
+                      {it.archivo.name}
+                    </p>
+                    <p className="font-tabular text-[11px] text-[var(--text-secondary)]">
+                      SKU: <strong>{it.skuDetectado}</strong> ·{" "}
+                      {it.tipoDestino === "ficha_tecnica_sin_logo"
+                        ? "Sin Logo"
+                        : "Con Logo"}
+                      {it.producto ? ` · ${it.producto.descripcion}` : ""}
+                      {it.sobreescribe ? " · (Sobreescribe existente)" : ""}
+                    </p>
+                  </div>
+                  <Badge
+                    variant={
+                      it.estado === "OK"
+                        ? "success"
+                        : it.estado === "ERROR" ||
+                            it.estado === "SKU_NO_ENCONTRADO"
+                          ? "danger"
+                          : it.estado === "SUBIENDO"
+                            ? "warning"
+                            : "steel"
+                    }
+                  >
+                    {it.estado === "SKU_NO_ENCONTRADO"
+                      ? "SKU no encontrado"
+                      : it.estado === "ERROR"
+                        ? it.mensaje ?? "Error"
+                        : it.estado}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-[var(--radius-control)] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-muted)] p-4 text-center text-xs text-[var(--text-secondary)]">
+              Elige varias imagenes nombradas con el SKU del producto para validar coincidencias antes de convertirlas a WebP y publicarlas.
+            </p>
+          )}
+        </div>
+      </Dialog>
     </div>
   );
 }

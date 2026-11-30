@@ -143,8 +143,9 @@ export function ParametrosOperativosManager({
 
   const usuariosInternos = useMemo(() => {
     const q = filtroUsuario.trim().toLowerCase();
+    const rolesAprobadores = new Set(["ADMIN", "CAJA_CREDITOS", "VENDEDOR"]);
     return usuarios
-      .filter((u) => u.activo && u.rol !== "CLIENTE")
+      .filter((u) => u.activo && rolesAprobadores.has(u.rol))
       .filter((u) => {
         if (!q) return true;
         return (
@@ -462,7 +463,7 @@ export function ParametrosOperativosManager({
                 No hay usuarios internos activos que coincidan con el filtro.
               </p>
             ) : (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 {usuariosInternos.map((u) => {
                   const marcado = usuariosDirectos.includes(u.id);
                   return (

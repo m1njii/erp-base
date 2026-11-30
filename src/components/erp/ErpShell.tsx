@@ -48,6 +48,7 @@ import type { ContextoOperativoDTO, RolSistema } from "@/server/security/redact"
 import { Badge } from "@/components/ui/badge";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/components/ui/cn";
+import { InactividadMonitor } from "./InactividadMonitor";
 
 interface SubRutaNav {
   href: string;
@@ -133,6 +134,12 @@ const SUBRUTAS_ALMACEN: SubRutaNav[] = [
     label: "Despachos",
     roles: ["ADMIN", "VENDEDOR", "ALMACENERO", "CAJA_CREDITOS"],
     Icon: Truck,
+  },
+  {
+    href: "/almacen/contenedores",
+    label: "Control Contenedores",
+    roles: ["ADMIN", "ALMACENERO", "VENDEDOR", "CAJA_CREDITOS"],
+    Icon: Package,
   },
   {
     href: "/almacen/herramientas",
@@ -851,6 +858,7 @@ export function ErpShell({
         usuarioLabel={`${contexto.perfil.nombres_completos} (${contexto.perfil.username})`}
       />
       <RealtimeSync modo="erp" />
+      <InactividadMonitor />
     </div>
   );
 }
