@@ -210,6 +210,7 @@ export async function listarBandejaVentasAction(
       let qEst = supabase
         .from("v_pedidos_operativos")
         .select("estado")
+        .eq("oculto_bandeja", false)
         .neq("estado", "LIBERADO");
       if (!habilitarBorradores) {
         qEst = qEst.neq("estado", "BORRADOR");
@@ -286,6 +287,7 @@ export async function listarBandejaVentasAction(
   let query = supabase
     .from("v_pedidos_operativos")
     .select("*")
+    .eq("oculto_bandeja", false)
     .neq("estado", "LIBERADO")
     .order("fecha_emision", { ascending: false })
     .order("id", { ascending: false })
@@ -1081,5 +1083,59 @@ export async function aprobarPedidoAction(
     aprobacionesActuales: Number(rpcObj.aprobaciones_actuales ?? 1),
     aprobacionesRequeridas: Number(rpcObj.aprobaciones_requeridas ?? 1),
     confirmacionInmediata: Boolean(rpcObj.confirmacion_inmediata),
+  });
+}
+
+const LimpiarBandejaSchema = z.object({
+  estados: z
+    .array(
+      z.enum([
+        "BORRADOR",
+        "PROFORMA",
+        "PENDIENTE_APROBACION",
+        "SEPARADO",
+        "APROBADO",
+        "FACTURADO",
+        "ANULADO",
+        "RECHAZADO",
+      ])
+    )
+    .min(1, "Selecciona al menos un estado para limpiar."),
+  almacenId: UuidSchema.nullable().optional(),
+});
+
+export async function limpiarBandejaPorEstadoAction(
+  input: z.input<typeof LimpiarBandejaSchema>
+): Promise<Resultado<{ limpiados: number }>> {
+  const validacion = LimpiarBandejaSchema.safeParse(input);
+  if (!validacion.success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario:
+        validacion.error.issues[0]?.message ?? "Parametros invalidos.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const d = validacion.data;
+  const supabase = await crearClienteSupabaseServer();
+  const { data: rpcData, error: errRpc } = await supabase.rpc(
+    "rpc_limpiar_bandeja_por_estado",
+    {
+      p_estados: d.estados,
+      p_almacen_id: d.almacenId ?? null,
+    }
+  );
+
+  if (errRpc) {
+    return fallo(mapearErrorPostgres(errRpc));
+  }
+
+  const resObj = (rpcData ?? {}) as { limpiados?: number };
+  return exito({
+    limpiados: Number(resObj.limpiados ?? 0),
   });
 }

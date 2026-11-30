@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
   AlertTriangle,
@@ -21,10 +21,12 @@ import {
   Printer,
   RotateCcw,
   Search,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { obtenerContextoOperativo } from "@/features/caja-tc/actions";
 import {
+  limpiarBandejaPorEstadoAction,
   listarBandejaVentasAction,
   obtenerPedidoDetalleAction,
   type CorrelativoSerieDTO,
@@ -206,8 +208,73 @@ export function BandejaVentasClient({
   const [fechaHasta, setFechaHasta] = useState("");
   const [cursorPila, setCursorPila] = useState<(string | null)[]>([null]);
 
+  const queryClient = useQueryClient();
+
   // Modal de Ver Zonas / Detalle
   const [pedidoZonasId, setPedidoZonasId] = useState<string | null>(null);
+
+  // Modal Limpiar Bandeja por Estado (solo ADMIN)
+  const [modalLimpiarAbierto, setModalLimpiarAbierto] = useState(false);
+  const [estadosALimpiar, setEstadosALimpiar] = useState<string[]>([]);
+  const [limpiandoBandeja, setLimpiandoBandeja] = useState(false);
+  const [errorLimpiar, setErrorLimpiar] = useState<string | null>(null);
+  const [mensajeLimpiar, setMensajeLimpiar] = useState<string | null>(null);
+
+  const esAdmin = contexto.perfil.rol === "ADMIN";
+
+  const ESTADOS_LIMPIABLES = [
+    { value: "BORRADOR", label: "Borradores" },
+    { value: "PROFORMA", label: "Proformas" },
+    { value: "PENDIENTE_APROBACION", label: "Pendientes de Aprobacion" },
+    { value: "SEPARADO", label: "Separados" },
+    { value: "APROBADO", label: "Aprobados" },
+    { value: "FACTURADO", label: "Facturados" },
+    { value: "ANULADO", label: "Anulados" },
+    { value: "RECHAZADO", label: "Rechazados" },
+  ] as const;
+
+  const toggleEstadoLimpiar = (val: string) => {
+    setEstadosALimpiar((prev) =>
+      prev.includes(val) ? prev.filter((e) => e !== val) : [...prev, val]
+    );
+  };
+
+  const ejecutarLimpiezaBandeja = async () => {
+    if (estadosALimpiar.length === 0) {
+      setErrorLimpiar("Selecciona al menos un estado para limpiar.");
+      return;
+    }
+    setErrorLimpiar(null);
+    setLimpiandoBandeja(true);
+    try {
+      const res = await limpiarBandejaPorEstadoAction({
+        estados: estadosALimpiar as Array<
+          | "BORRADOR"
+          | "PROFORMA"
+          | "PENDIENTE_APROBACION"
+          | "SEPARADO"
+          | "APROBADO"
+          | "FACTURADO"
+          | "ANULADO"
+          | "RECHAZADO"
+        >,
+        almacenId: almacenId || null,
+      });
+      if (!res.ok) {
+        setErrorLimpiar(res.error.mensajeUsuario);
+        return;
+      }
+      setModalLimpiarAbierto(false);
+      setEstadosALimpiar([]);
+      setMensajeLimpiar(
+        `Bandeja limpiada: ${res.datos.limpiados} registro(s) archivado(s) fuera de la vista operativa.`
+      );
+      setCursorPila([null]);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.bandejaVentas() });
+    } finally {
+      setLimpiandoBandeja(false);
+    }
+  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -591,8 +658,33 @@ export function BandejaVentasClient({
               <span>Anular Venta</span>
             </Link>
           ) : null}
+
+          {esAdmin ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setErrorLimpiar(null);
+                setEstadosALimpiar([]);
+                setModalLimpiarAbierto(true);
+              }}
+              className="min-h-11"
+            >
+              <Trash2 className="h-4 w-4 text-[var(--brand-crimson)]" aria-hidden="true" />
+              <span>Limpiar Bandeja</span>
+            </Button>
+          ) : null}
         </div>
       </section>
+
+      {mensajeLimpiar ? (
+        <div
+          role="status"
+          className="rounded-[var(--radius-control)] border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-2.5 text-sm font-medium text-[var(--status-success-fg)]"
+        >
+          {mensajeLimpiar}
+        </div>
+      ) : null}
 
       {/* 4 Tarjetas Superiores de Ultimos Correlativos */}
       <section
@@ -1077,6 +1169,86 @@ export function BandejaVentasClient({
             </div>
           </div>
         ) : null}
+      </Dialog>
+
+      {/* Modal Limpiar Bandeja por Estado (solo ADMIN) */}
+      <Dialog
+        open={modalLimpiarAbierto}
+        onClose={() => {
+          if (!limpiandoBandeja) setModalLimpiarAbierto(false);
+        }}
+        title="Limpiar Bandeja por Estado"
+        description="Selecciona los estados que deseas retirar de la bandeja para liberar espacio. La trazabilidad en Kardex y Reportes se mantiene intacta."
+        className="md:max-w-lg"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={limpiandoBandeja}
+              onClick={() => setModalLimpiarAbierto(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="brand"
+              loading={limpiandoBandeja}
+              disabled={limpiandoBandeja || estadosALimpiar.length === 0}
+              onClick={ejecutarLimpiezaBandeja}
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              <span>Limpiar Seleccionados ({estadosALimpiar.length})</span>
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {errorLimpiar ? (
+            <div
+              role="alert"
+              className="rounded-[var(--radius-control)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs font-medium text-[var(--status-danger-fg)]"
+            >
+              {errorLimpiar}
+            </div>
+          ) : null}
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {ESTADOS_LIMPIABLES.map((est) => {
+              const checked = estadosALimpiar.includes(est.value);
+              const count =
+                est.value in resumen
+                  ? resumen[est.value as keyof ResumenEstadoVentas]
+                  : null;
+              return (
+                <label
+                  key={est.value}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-control)] border px-3 py-2 text-xs font-semibold transition-colors",
+                    checked
+                      ? "border-[var(--brand-crimson)] bg-[var(--brand-crimson-soft)]/50 text-[var(--text-primary)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-muted)]"
+                  )}
+                >
+                  <span className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleEstadoLimpiar(est.value)}
+                      className="h-4 w-4 accent-[var(--brand-crimson)]"
+                    />
+                    <span>{est.label}</span>
+                  </span>
+                  {count !== null ? (
+                    <Badge variant="neutral" className="font-tabular">
+                      {count}
+                    </Badge>
+                  ) : null}
+                </label>
+              );
+            })}
+          </div>
+        </div>
       </Dialog>
     </div>
   );
