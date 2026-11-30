@@ -534,51 +534,87 @@ export function StockGlobalClient({
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              {productosPaginados.map((prod) => (
-                <button
-                  key={prod.id}
-                  type="button"
-                  onClick={() => seleccionarProducto(prod)}
-                  className="group flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-left transition-all hover:border-[var(--brand-steel)] hover:shadow-sm cursor-pointer"
-                >
-                  <div className="flex aspect-square w-full items-center justify-center border-b border-[var(--border-subtle)] bg-white p-2">
-                    {prod.url_foto ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={prod.url_foto}
-                        alt={prod.descripcion}
-                        className="h-full w-full object-contain transition-transform group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center gap-1 text-[var(--text-secondary)]">
-                        <Package className="h-7 w-7" aria-hidden="true" />
-                        <span className="text-[10px]">Sin foto</span>
-                      </div>
-                    )}
-                  </div>
+              {productosPaginados.map((prod) => {
+                const precioListaUsd = prod.precios[0]?.precio_usd_con_igv ?? null;
+                return (
+                  <div
+                    key={prod.id}
+                    onClick={() => seleccionarProducto(prod)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        seleccionarProducto(prod);
+                      }
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    className="group flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-left transition-all hover:border-[var(--brand-steel)] hover:shadow-sm cursor-pointer"
+                  >
+                    <div className="aspect-square w-full overflow-hidden border-b border-[var(--border-subtle)] bg-white">
+                      {prod.url_foto ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={prod.url_foto}
+                          alt={prod.descripcion}
+                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-[var(--bg-muted)] text-[var(--text-secondary)]">
+                          <Package className="h-7 w-7" aria-hidden="true" />
+                          <span className="text-[10px]">Sin foto</span>
+                        </div>
+                      )}
+                    </div>
 
-                  <div className="flex flex-1 flex-col justify-between gap-2 p-2.5">
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="truncate text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                          {prod.marca}
-                        </span>
-                        <Badge
-                          variant={
-                            prod.stockTotalDisponible > 0 ? "success" : "danger"
-                          }
-                          className="shrink-0 font-tabular text-[10px]"
-                        >
-                          {prod.stockTotalDisponible}
-                        </Badge>
+                    <div className="flex flex-1 flex-col justify-between gap-2.5 p-2.5">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                            {prod.marca}
+                          </span>
+                          <Badge
+                            variant={
+                              prod.stockTotalDisponible > 0 ? "success" : "danger"
+                            }
+                            className="shrink-0 font-tabular text-[10px]"
+                          >
+                            Stock: {prod.stockTotalDisponible}
+                          </Badge>
+                        </div>
+                        <p className="line-clamp-2 text-xs font-semibold leading-snug text-[var(--text-primary)]">
+                          {prod.descripcion}
+                        </p>
                       </div>
-                      <p className="line-clamp-2 text-xs font-semibold leading-snug text-[var(--text-primary)]">
-                        {prod.descripcion}
-                      </p>
+
+                      <div className="flex items-center justify-between gap-1.5 border-t border-[var(--border-subtle)] pt-2">
+                        <div className="font-tabular">
+                          <p className="text-xs font-bold text-[var(--brand-steel)]">
+                            {precioListaUsd !== null
+                              ? `US$ ${precioListaUsd.toFixed(2)}`
+                              : "Sin precio"}
+                          </p>
+                          {precioListaUsd !== null ? (
+                            <p className="text-[10px] text-[var(--text-secondary)]">
+                              S/ {redondear(precioListaUsd * tcTienda, 2).toFixed(2)}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        {puedeCrearPedido ? (
+                          <Link
+                            href={`/ventas/pedidos/nuevo?productoId=${prod.id}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-[var(--radius-control)] bg-[var(--brand-crimson)] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[var(--brand-crimson-hover)]"
+                          >
+                            <FilePlus2 className="h-3 w-3" aria-hidden="true" />
+                            <span>Vender</span>
+                          </Link>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
-                </button>
-              ))}
+                );
+              })}
             </div>
 
             {totalPaginasCatalogo > 1 ? (
