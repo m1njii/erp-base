@@ -37,6 +37,7 @@ import {
   X,
 } from "lucide-react";
 import { CambiarPasswordModal } from "@/components/auth/CambiarPasswordModal";
+import { RealtimeSync } from "@/components/providers/RealtimeSync";
 import {
   cambiarTiendaActivaAction,
   cerrarSesionAction,
@@ -849,6 +850,7 @@ export function ErpShell({
         onClose={() => setModalPasswordAbierto(false)}
         usuarioLabel={`${contexto.perfil.nombres_completos} (${contexto.perfil.username})`}
       />
+      <RealtimeSync modo="erp" />
     </div>
   );
 }

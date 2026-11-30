@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Save, Search, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { CheckCircle2, Copy, KeyRound, Save, Search, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import {
+  generarTokenApiCatalogoAction,
   guardarConfiguracionOperativaAction,
   obtenerConfiguracionOperativaAction,
 } from "@/features/configuracion-operativa/actions";
@@ -115,6 +116,10 @@ export function ParametrosOperativosManager({
 
   const [habilitarBorradores, setHabilitarBorradores] = useState(false);
   const [habilitarFob, setHabilitarFob] = useState(false);
+  const [habilitarApiCatalogo, setHabilitarApiCatalogo] = useState(false);
+  const [tokenPrefijo, setTokenPrefijo] = useState<string | null>(null);
+  const [tokenRecienGenerado, setTokenRecienGenerado] = useState<string | null>(null);
+  const [generandoToken, setGenerandoToken] = useState(false);
   const [aprobacionesReq, setAprobacionesReq] = useState("1");
   const [usuariosDirectos, setUsuariosDirectos] = useState<string[]>([]);
   const [cajaMinPen, setCajaMinPen] = useState("0");
@@ -128,6 +133,8 @@ export function ParametrosOperativosManager({
     if (!data) return;
     setHabilitarBorradores(data.habilitar_borradores_ventas);
     setHabilitarFob(data.habilitar_exportacion_fob);
+    setHabilitarApiCatalogo(data.habilitar_api_catalogo_externo);
+    setTokenPrefijo(data.api_catalogo_token_prefijo ?? null);
     setAprobacionesReq(String(data.aprobaciones_requeridas_pedido));
     setUsuariosDirectos(data.usuarios_aprobacion_directa);
     setCajaMinPen(String(data.caja_monto_minimo_pen));
@@ -165,6 +172,7 @@ export function ParametrosOperativosManager({
       empresaId,
       habilitarBorradoresVentas: habilitarBorradores,
       habilitarExportacionFob: habilitarFob,
+      habilitarApiCatalogoExterno: habilitarApiCatalogo,
       aprobacionesRequeridasPedido: aprobacionesReq,
       usuariosAprobacionDirecta: usuariosDirectos,
       cajaMontoMinimoPen: cajaMinPen,
@@ -270,6 +278,66 @@ export function ParametrosOperativosManager({
               label="Habilitar exportacion FOB"
               description="Activa la opcion de facturacion de exportacion FOB sin IGV en el editor de pedidos (desactivado por defecto)."
             />
+            <SwitchControl
+              id="flag-api-catalogo-externo"
+              checked={habilitarApiCatalogo}
+              onChange={setHabilitarApiCatalogo}
+              label="API Externa de Estudio Multimedia"
+              description="Habilita /api/catalogo/sync con token Bearer para sincronizar fotos y afiches WebP desde el estudio multi-cliente."
+            />
+            <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3.5 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-[var(--text-primary)]">
+                    Token API de Catalogo Visual
+                  </p>
+                  <p className="font-tabular text-[var(--text-secondary)]">
+                    Prefijo actual: {tokenPrefijo ?? "Sin token generado"} · Endpoint: /api/catalogo/sync
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={generandoToken || !empresaId}
+                  onClick={async () => {
+                    setErrorForm(null);
+                    setGenerandoToken(true);
+                    try {
+                      const res = await generarTokenApiCatalogoAction(empresaId);
+                      if (!res.ok) {
+                        setErrorForm(res.error.mensajeUsuario);
+                        return;
+                      }
+                      setHabilitarApiCatalogo(true);
+                      setTokenPrefijo(res.datos.prefijo);
+                      setTokenRecienGenerado(res.datos.tokenPlano);
+                      setMensajeOk("Token API generado. Copielo ahora; no se volvera a mostrar completo.");
+                      await refetch();
+                    } finally {
+                      setGenerandoToken(false);
+                    }
+                  }}
+                >
+                  <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{generandoToken ? "Generando..." : "Generar / Rotar Token"}</span>
+                </Button>
+              </div>
+              {tokenRecienGenerado ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-500/40 bg-emerald-950/90 px-3 py-2 text-emerald-100">
+                  <code className="break-all font-mono text-[11px]">{tokenRecienGenerado}</code>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => navigator.clipboard?.writeText(tokenRecienGenerado)}
+                  >
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Copiar</span>
+                  </Button>
+                </div>
+              ) : null}
+            </div>
           </CardContent>
         </Card>
 

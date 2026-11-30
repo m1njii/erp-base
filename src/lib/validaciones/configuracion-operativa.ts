@@ -6,6 +6,8 @@ export const ConfiguracionOperativaDTOSchema = z
     empresa_id: UuidSchema,
     habilitar_borradores_ventas: z.boolean().default(false),
     habilitar_exportacion_fob: z.boolean().default(false),
+    habilitar_api_catalogo_externo: z.boolean().default(false),
+    api_catalogo_token_prefijo: z.string().nullable().default(null),
     aprobaciones_requeridas_pedido: z.coerce.number().int().min(1).max(10).default(1),
     usuarios_aprobacion_directa: z.array(UuidSchema).default([]),
     caja_monto_minimo_pen: z.coerce.number().min(0).default(0),
@@ -23,6 +25,7 @@ export const GuardarConfiguracionOperativaSchema = z
     empresaId: UuidSchema,
     habilitarBorradoresVentas: z.boolean(),
     habilitarExportacionFob: z.boolean(),
+    habilitarApiCatalogoExterno: z.boolean().default(false),
     aprobacionesRequeridasPedido: z.coerce
       .number()
       .int("Debe ser un numero entero.")

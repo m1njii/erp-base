@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash, randomBytes } from "node:crypto";
 import { obtenerClienteSupabaseAdmin } from "@/server/db/supabase-admin";
 import { requerirSesion } from "@/server/security/sesion-actual";
 import {
@@ -28,7 +29,7 @@ async function consultarConfiguracionOperativaEmpresa(
   const { data, error } = await admin
     .from("configuracion_operativa_empresa")
     .select(
-      "empresa_id, habilitar_borradores_ventas, habilitar_exportacion_fob, aprobaciones_requeridas_pedido, usuarios_aprobacion_directa, caja_monto_minimo_pen, caja_monto_maximo_pen, actualizado_en"
+      "empresa_id, habilitar_borradores_ventas, habilitar_exportacion_fob, habilitar_api_catalogo_externo, api_catalogo_token_prefijo, aprobaciones_requeridas_pedido, usuarios_aprobacion_directa, caja_monto_minimo_pen, caja_monto_maximo_pen, actualizado_en"
     )
     .eq("empresa_id", empresaId)
     .maybeSingle();
@@ -136,6 +137,7 @@ export async function guardarConfiguracionOperativaAction(
         empresa_id: d.empresaId,
         habilitar_borradores_ventas: d.habilitarBorradoresVentas,
         habilitar_exportacion_fob: d.habilitarExportacionFob,
+        habilitar_api_catalogo_externo: d.habilitarApiCatalogoExterno,
         aprobaciones_requeridas_pedido: d.aprobacionesRequeridasPedido,
         usuarios_aprobacion_directa: usuariosUnicos,
         caja_monto_minimo_pen: d.cajaMontoMinimoPen,
@@ -145,7 +147,7 @@ export async function guardarConfiguracionOperativaAction(
       { onConflict: "empresa_id" }
     )
     .select(
-      "empresa_id, habilitar_borradores_ventas, habilitar_exportacion_fob, aprobaciones_requeridas_pedido, usuarios_aprobacion_directa, caja_monto_minimo_pen, caja_monto_maximo_pen, actualizado_en"
+      "empresa_id, habilitar_borradores_ventas, habilitar_exportacion_fob, habilitar_api_catalogo_externo, api_catalogo_token_prefijo, aprobaciones_requeridas_pedido, usuarios_aprobacion_directa, caja_monto_minimo_pen, caja_monto_maximo_pen, actualizado_en"
     )
     .single();
 
@@ -172,4 +174,65 @@ export async function guardarConfiguracionOperativaAction(
   ]);
 
   return exito(ConfiguracionOperativaDTOSchema.parse(actualizado));
+}
+
+export async function generarTokenApiCatalogoAction(
+  empresaId: string
+): Promise<Resultado<{ tokenPlano: string; prefijo: string }>> {
+  if (!UuidSchema.safeParse(empresaId).success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario: "Identificador de empresa invalido.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const sesion = sesionRes.datos;
+  const admin = obtenerClienteSupabaseAdmin();
+
+  const tokenPlano = `cat_live_${randomBytes(24).toString("hex")}`;
+  const tokenHash = createHash("sha256").update(tokenPlano).digest("hex");
+  const prefijo = `${tokenPlano.slice(0, 16)}...`;
+
+  const { error } = await admin
+    .from("configuracion_operativa_empresa")
+    .upsert(
+      {
+        empresa_id: empresaId,
+        habilitar_api_catalogo_externo: true,
+        api_catalogo_token_hash: tokenHash,
+        api_catalogo_token_prefijo: prefijo,
+        actualizado_por: sesion.usuarioId,
+      },
+      { onConflict: "empresa_id" }
+    );
+
+  if (error) {
+    return fallo(mapearErrorPostgres(error));
+  }
+
+  await admin.from("auditoria_eventos").insert({
+    usuario_id: sesion.usuarioId,
+    rol_ejecutor: sesion.rol,
+    almacen_contexto_id: sesion.almacenActivoId,
+    modulo: "CONFIGURACION",
+    accion: "GENERAR_TOKEN_API_CATALOGO",
+    entidad_tabla: "configuracion_operativa_empresa",
+    entidad_id: empresaId,
+    motivo: "Generacion / rotacion de token para Estudio Multimedia externo",
+    estado_nuevo: {
+      habilitar_api_catalogo_externo: true,
+      api_catalogo_token_prefijo: prefijo,
+    },
+  });
+
+  await invalidarTagsCache([
+    CACHE_TAGS.CONFIG_OPERATIVA,
+    CACHE_TAGS.CONTEXTO_OPERATIVO,
+  ]);
+
+  return exito({ tokenPlano, prefijo });
 }

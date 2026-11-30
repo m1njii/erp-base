@@ -15,6 +15,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { CambiarPasswordModal } from "@/components/auth/CambiarPasswordModal";
+import { RealtimeSync } from "@/components/providers/RealtimeSync";
 import { cerrarSesionAction } from "@/features/auth/actions";
 import { useCarritoPortal } from "@/features/portal-cliente/components/portal-carrito";
 import { Badge } from "@/components/ui/badge";
@@ -267,6 +268,7 @@ export function PortalShell({
         onClose={() => setModalPasswordAbierto(false)}
         usuarioLabel={cliente.razon_social}
       />
+      <RealtimeSync modo="portal" />
     </div>
   );
 }
