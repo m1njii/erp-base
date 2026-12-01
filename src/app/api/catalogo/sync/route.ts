@@ -4,6 +4,12 @@ import { obtenerClienteSupabaseAdmin } from "@/server/db/supabase-admin";
 import { requerirSesion } from "@/server/security/sesion-actual";
 import { CACHE_TAGS, invalidarTagsCache } from "@/server/cache/vercel-cache";
 import { exito, fallo, mapearErrorPostgres } from "@/lib/resultado";
+import {
+  estaBloqueada,
+  ipDesdeHeaders,
+  limpiarFallos,
+  registrarFallo,
+} from "@/lib/limite-intentos";
 
 export const runtime = "nodejs";
 
@@ -19,7 +25,7 @@ const MIME_TO_EXT: Record<string, string> = {
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, x-estudio-key",
 };
 
 function responderJson(body: unknown, status = 200) {
@@ -41,8 +47,21 @@ async function autenticarEstudio(
   const admin = obtenerClienteSupabaseAdmin();
 
   if (authHeader.toLowerCase().startsWith("bearer ")) {
+    const claveLimite = `token-api:${ipDesdeHeaders(request.headers)}`;
+    if (estaBloqueada(claveLimite)) {
+      return responderJson(
+        fallo({
+          codigo: "NO_AUTORIZADO",
+          mensajeUsuario: "Demasiados intentos fallidos. Espera unos minutos.",
+          reintentable: true,
+        }),
+        429
+      );
+    }
+
     const token = authHeader.slice(7).trim();
     if (token.length < 16) {
+      registrarFallo(claveLimite);
       return responderJson(
         fallo({
           codigo: "NO_AUTENTICADO",
@@ -70,6 +89,7 @@ async function autenticarEstudio(
     });
 
     if (!match) {
+      registrarFallo(claveLimite);
       return responderJson(
         fallo({
           codigo: "NO_AUTORIZADO",
@@ -81,6 +101,7 @@ async function autenticarEstudio(
       );
     }
 
+    limpiarFallos(claveLimite);
     const empRel = match.empresas as
       | { razon_social?: string }
       | { razon_social?: string }[]

@@ -1,12 +1,14 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  compararConstante,
+  estaBloqueada,
+  ipDesdeHeaders,
+  registrarFallo,
+} from "@/lib/limite-intentos";
 
-// /api/catalogo/sync valida por si mismo el Bearer Token (o sesion interna) en el handler.
-const RUTAS_PUBLICAS = [
-  "/login",
-  "/api/integraciones/nubefact/webhook",
-  "/api/catalogo/sync",
-];
+// /api/catalogo/sync ya no es publica: exige Bearer + x-estudio-key (ver bloque abajo).
+const RUTAS_PUBLICAS = ["/login", "/api/integraciones/nubefact/webhook"];
 const AUTH_CACHE_TTL_MS = 30_000;
 const AUTH_CACHE_MAX_SIZE = 1000;
 
@@ -157,7 +159,39 @@ export async function middleware(request: NextRequest) {
   }
 
   if (!userId) {
-    if (
+    if (pathname === "/api/catalogo/sync") {
+      const ip = ipDesdeHeaders(request.headers);
+      const claveLimite = `estudio-key:${ip}`;
+      const claveConfigurada = process.env.ESTUDIO_SHARED_KEY ?? "";
+      const claveRecibida = request.headers.get("x-estudio-key") ?? "";
+      const traeBearer = (request.headers.get("authorization") ?? "")
+        .toLowerCase()
+        .startsWith("bearer ");
+
+      if (estaBloqueada(claveLimite)) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: {
+              codigo: "NO_AUTORIZADO",
+              mensajeUsuario: "Demasiados intentos fallidos. Espera unos minutos.",
+              reintentable: true,
+            },
+          },
+          { status: 429 }
+        );
+      }
+
+      if (
+        claveConfigurada.length >= 24 &&
+        traeBearer &&
+        compararConstante(claveRecibida, claveConfigurada)
+      ) {
+        return response;
+      }
+
+      registrarFallo(claveLimite);
+    } else if (
       esRutaPublica(pathname) ||
       (pathname.startsWith("/api/documentos/") &&
         request.nextUrl.searchParams.has("token"))
