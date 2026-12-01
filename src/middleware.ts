@@ -1,7 +1,12 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const RUTAS_PUBLICAS = ["/login", "/api/integraciones/nubefact/webhook"];
+// /api/catalogo/sync valida por si mismo el Bearer Token (o sesion interna) en el handler.
+const RUTAS_PUBLICAS = [
+  "/login",
+  "/api/integraciones/nubefact/webhook",
+  "/api/catalogo/sync",
+];
 const AUTH_CACHE_TTL_MS = 30_000;
 const AUTH_CACHE_MAX_SIZE = 1000;
 
