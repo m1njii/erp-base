@@ -29,7 +29,7 @@ async function consultarConfiguracionOperativaEmpresa(
   const { data, error } = await admin
     .from("configuracion_operativa_empresa")
     .select(
-      "empresa_id, habilitar_borradores_ventas, habilitar_exportacion_fob, habilitar_api_catalogo_externo, api_catalogo_token_prefijo, aprobaciones_requeridas_pedido, usuarios_aprobacion_directa, caja_monto_minimo_pen, caja_monto_maximo_pen, actualizado_en"
+      "empresa_id, habilitar_borradores_ventas, habilitar_exportacion_fob, habilitar_api_catalogo_externo, requerir_aprobacion_fichas_multimedia, api_catalogo_token_prefijo, aprobaciones_requeridas_pedido, usuarios_aprobacion_directa, caja_monto_minimo_pen, caja_monto_maximo_pen, actualizado_en"
     )
     .eq("empresa_id", empresaId)
     .maybeSingle();
@@ -138,6 +138,7 @@ export async function guardarConfiguracionOperativaAction(
         habilitar_borradores_ventas: d.habilitarBorradoresVentas,
         habilitar_exportacion_fob: d.habilitarExportacionFob,
         habilitar_api_catalogo_externo: d.habilitarApiCatalogoExterno,
+        requerir_aprobacion_fichas_multimedia: d.requerirAprobacionFichasMultimedia,
         aprobaciones_requeridas_pedido: d.aprobacionesRequeridasPedido,
         usuarios_aprobacion_directa: usuariosUnicos,
         caja_monto_minimo_pen: d.cajaMontoMinimoPen,
@@ -147,7 +148,7 @@ export async function guardarConfiguracionOperativaAction(
       { onConflict: "empresa_id" }
     )
     .select(
-      "empresa_id, habilitar_borradores_ventas, habilitar_exportacion_fob, habilitar_api_catalogo_externo, api_catalogo_token_prefijo, aprobaciones_requeridas_pedido, usuarios_aprobacion_directa, caja_monto_minimo_pen, caja_monto_maximo_pen, actualizado_en"
+      "empresa_id, habilitar_borradores_ventas, habilitar_exportacion_fob, habilitar_api_catalogo_externo, requerir_aprobacion_fichas_multimedia, api_catalogo_token_prefijo, aprobaciones_requeridas_pedido, usuarios_aprobacion_directa, caja_monto_minimo_pen, caja_monto_maximo_pen, actualizado_en"
     )
     .single();
 

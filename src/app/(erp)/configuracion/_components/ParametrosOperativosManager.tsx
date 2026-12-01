@@ -120,6 +120,7 @@ export function ParametrosOperativosManager({
   const [habilitarBorradores, setHabilitarBorradores] = useState(false);
   const [habilitarFob, setHabilitarFob] = useState(false);
   const [habilitarApiCatalogo, setHabilitarApiCatalogo] = useState(false);
+  const [requerirAprobacionFichas, setRequerirAprobacionFichas] = useState(false);
   const [tokenPrefijo, setTokenPrefijo] = useState<string | null>(null);
   const [tokenRecienGenerado, setTokenRecienGenerado] = useState<string | null>(null);
   const [generandoToken, setGenerandoToken] = useState(false);
@@ -142,6 +143,7 @@ export function ParametrosOperativosManager({
     setHabilitarBorradores(data.habilitar_borradores_ventas);
     setHabilitarFob(data.habilitar_exportacion_fob);
     setHabilitarApiCatalogo(data.habilitar_api_catalogo_externo);
+    setRequerirAprobacionFichas(data.requerir_aprobacion_fichas_multimedia);
     setTokenPrefijo(data.api_catalogo_token_prefijo ?? null);
     setAprobacionesReq(String(data.aprobaciones_requeridas_pedido));
     setUsuariosDirectos(data.usuarios_aprobacion_directa);
@@ -182,6 +184,7 @@ export function ParametrosOperativosManager({
       habilitarBorradoresVentas: habilitarBorradores,
       habilitarExportacionFob: habilitarFob,
       habilitarApiCatalogoExterno: habilitarApiCatalogo,
+      requerirAprobacionFichasMultimedia: requerirAprobacionFichas,
       aprobacionesRequeridasPedido: aprobacionesReq,
       usuariosAprobacionDirecta: usuariosDirectos,
       cajaMontoMinimoPen: cajaMinPen,
@@ -293,6 +296,13 @@ export function ParametrosOperativosManager({
               onChange={setHabilitarApiCatalogo}
               label="API Externa de Estudio Multimedia"
               description="Habilita /api/catalogo/sync con token Bearer para sincronizar fotos y afiches WebP desde el estudio multi-cliente."
+            />
+            <SwitchControl
+              id="flag-aprobacion-fichas"
+              checked={requerirAprobacionFichas}
+              onChange={setRequerirAprobacionFichas}
+              label="Requerir aprobacion de fichas multimedia"
+              description="Desactivado por defecto: las fichas subidas desde Estudio Multimedia se publican al instante. Si lo activas, quedaran pendientes hasta que un ADMIN las apruebe en Catalogo de Productos."
             />
             <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3.5 space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">

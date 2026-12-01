@@ -281,7 +281,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const storagePath = `productos/${codigoSku}/${tipoArchivo}-${Date.now()}.${ext}`;
+    const carpeta =
+      tipoArchivo === "ficha_tecnica"
+        ? "con-logo"
+        : tipoArchivo === "ficha_tecnica_sin_logo"
+          ? "sin-logo"
+          : "fotos";
+    const storagePath = `${carpeta}/${codigoSku}-${Date.now()}.${ext}`;
     const bytes = new Uint8Array(await archivo.arrayBuffer());
 
     const { error: errUpload } = await admin.storage
@@ -306,6 +312,59 @@ export async function POST(request: NextRequest) {
       .from(BUCKET_CATALOGO)
       .getPublicUrl(storagePath);
     const urlPublica = pubData.publicUrl;
+
+    const { data: cfgEmpresa } = await admin
+      .from("configuracion_operativa_empresa")
+      .select("requerir_aprobacion_fichas_multimedia")
+      .eq("empresa_id", auth.empresaId)
+      .maybeSingle();
+
+    const requiereAprobacion = Boolean(
+      cfgEmpresa?.requerir_aprobacion_fichas_multimedia
+    );
+
+    if (requiereAprobacion) {
+      const { error: errPend } = await admin
+        .from("fichas_multimedia_pendientes")
+        .insert({
+          empresa_id: auth.empresaId,
+          producto_id: prod.id as string,
+          codigo_sku: codigoSku,
+          tipo_archivo: tipoArchivo,
+          storage_path: storagePath,
+          url_publica: urlPublica,
+          estado: "PENDIENTE",
+          notas: notas || null,
+          creado_por: auth.usuarioId,
+        });
+
+      if (errPend) {
+        return responderJson(fallo(mapearErrorPostgres(errPend)), 400);
+      }
+
+      await admin.from("auditoria_eventos").insert({
+        usuario_id: auth.usuarioId,
+        rol_ejecutor: auth.rol,
+        modulo: "CATALOGO_VISUAL",
+        accion: "SOLICITAR_APROBACION_FICHA",
+        entidad_tabla: "productos",
+        entidad_id: prod.id as string,
+        motivo:
+          notas ||
+          `Ficha ${tipoArchivo} (${carpeta}) enviada a aprobacion para SKU ${codigoSku}`,
+        estado_nuevo: { storage_path: storagePath, url_publica: urlPublica },
+      });
+
+      return responderJson(
+        exito({
+          productoId: prod.id as string,
+          codigoSku,
+          tipoArchivo,
+          urlPublica,
+          estadoAprobacion: "PENDIENTE" as const,
+        })
+      );
+    }
 
     const campo =
       tipoArchivo === "foto"
@@ -351,6 +410,7 @@ export async function POST(request: NextRequest) {
         codigoSku,
         tipoArchivo,
         urlPublica,
+        estadoAprobacion: "PUBLICADO" as const,
       })
     );
   } catch {

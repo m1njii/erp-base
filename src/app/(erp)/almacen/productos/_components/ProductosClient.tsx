@@ -18,6 +18,8 @@ import {
 import {
   guardarProductoAction,
   listarCatalogoProductosAction,
+  listarFichasMultimediaPendientesAction,
+  resolverFichaMultimediaPendienteAction,
   type CatalogoProductoDetalleDTO,
 } from "@/features/stock-catalogo/actions";
 import { queryKeys } from "@/lib/query-keys";
@@ -327,6 +329,24 @@ export function ProductosClient({
   const [commitExcel, setCommitExcel] = useState<CommitExcelResponse | null>(
     null
   );
+  const [modalFichasPendientes, setModalFichasPendientes] = useState(false);
+  const [procesandoFichaId, setProcesandoFichaId] = useState<string | null>(
+    null
+  );
+
+  const {
+    data: fichasPendientes = [],
+    refetch: recargarFichasPendientes,
+  } = useQuery({
+    queryKey: ["fichas-multimedia-pendientes"],
+    queryFn: async () => {
+      const res = await listarFichasMultimediaPendientesAction();
+      if (!res.ok) return [];
+      return res.datos;
+    },
+    enabled: esAdmin,
+    staleTime: 20_000,
+  });
 
   const filtrosQuery = useMemo(
     () => ({
@@ -764,6 +784,31 @@ export function ProductosClient({
 
         {puedeEditar ? (
           <div className="flex flex-wrap gap-2">
+            <a
+              href="/api/catalogo/fichas-zip?tipo=con_logo"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>ZIP Con Logo</span>
+            </a>
+            <a
+              href="/api/catalogo/fichas-zip?tipo=sin_logo"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>ZIP Sin Logo</span>
+            </a>
+            {esAdmin && fichasPendientes.length > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setModalFichasPendientes(true)}
+                className="border-amber-500/60 bg-amber-50 text-amber-900 hover:bg-amber-100"
+              >
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                <span>Fichas por Aprobar ({fichasPendientes.length})</span>
+              </Button>
+            ) : null}
             <Button variant="outline" onClick={abrirModalExcel}>
               <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
               <span>Carga Masiva Excel</span>
@@ -2042,6 +2087,112 @@ export function ProductosClient({
             </Button>
           </div>
         </form>
+      </Dialog>
+
+      <Dialog
+        open={modalFichasPendientes}
+        onClose={() => setModalFichasPendientes(false)}
+        title={`Fichas Multimedia por Aprobar (${fichasPendientes.length})`}
+        description="Revisa las fichas enviadas desde Estudio Multimedia antes de publicarlas en el catalogo."
+        className="md:max-w-3xl"
+      >
+        <div className="max-h-[65vh] space-y-3 overflow-y-auto pr-1">
+          {fichasPendientes.length === 0 ? (
+            <p className="py-6 text-center text-sm text-[var(--text-secondary)]">
+              No hay fichas pendientes de aprobacion.
+            </p>
+          ) : (
+            fichasPendientes.map((f) => (
+              <div
+                key={f.id}
+                className="flex flex-col gap-3 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={f.url_publica}
+                    alt={`Vista previa ${f.codigo_sku}`}
+                    className="h-16 w-16 shrink-0 rounded border border-[var(--border-subtle)] bg-white object-contain"
+                  />
+                  <div className="min-w-0 space-y-0.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-tabular font-bold text-[var(--text-primary)]">
+                        SKU {f.codigo_sku}
+                      </span>
+                      <Badge variant="steel">
+                        {f.tipo_archivo === "ficha_tecnica_sin_logo"
+                          ? "SIN LOGO"
+                          : f.tipo_archivo === "ficha_tecnica"
+                            ? "CON LOGO"
+                            : "FOTO"}
+                      </Badge>
+                    </div>
+                    <p className="truncate font-medium text-[var(--text-primary)]">
+                      {f.producto_descripcion}
+                    </p>
+                    <a
+                      href={f.url_publica}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-block text-[11px] font-semibold text-[var(--brand-primary)] underline"
+                    >
+                      Ver imagen completa
+                    </a>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={procesandoFichaId === f.id}
+                    onClick={async () => {
+                      setProcesandoFichaId(f.id);
+                      try {
+                        await resolverFichaMultimediaPendienteAction({
+                          id: f.id,
+                          accion: "RECHAZAR",
+                        });
+                        await recargarFichasPendientes();
+                      } finally {
+                        setProcesandoFichaId(null);
+                      }
+                    }}
+                    className="text-xs text-[var(--status-danger-fg)]"
+                  >
+                    Rechazar
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="brand"
+                    size="sm"
+                    loading={procesandoFichaId === f.id}
+                    onClick={async () => {
+                      setProcesandoFichaId(f.id);
+                      try {
+                        await resolverFichaMultimediaPendienteAction({
+                          id: f.id,
+                          accion: "APROBAR",
+                        });
+                        await Promise.all([
+                          recargarFichasPendientes(),
+                          queryClient.invalidateQueries({
+                            queryKey: ["catalogo-productos"],
+                          }),
+                        ]);
+                      } finally {
+                        setProcesandoFichaId(null);
+                      }
+                    }}
+                    className="text-xs"
+                  >
+                    Aprobar y Publicar
+                  </Button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
       </Dialog>
     </div>
   );

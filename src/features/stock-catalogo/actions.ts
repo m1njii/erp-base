@@ -3,6 +3,8 @@
 import { crearClienteSupabaseServer } from "@/server/db/supabase-server";
 import { obtenerClienteSupabaseAdmin } from "@/server/db/supabase-admin";
 import { requerirSesion } from "@/server/security/sesion-actual";
+import { CACHE_TAGS, invalidarTagsCache } from "@/server/cache/vercel-cache";
+import { UuidSchema } from "@/lib/validaciones/comunes";
 import {
   AlmacenDTOSchema,
   asegurarSinClavesSensibles,
@@ -998,4 +1000,175 @@ export async function guardarProductoAction(
     codigo: creado.codigo,
     esNuevo: true,
   });
+}
+
+export interface FichaMultimediaPendienteDTO {
+  id: string;
+  producto_id: string;
+  codigo_sku: string;
+  producto_descripcion: string;
+  tipo_archivo: "foto" | "ficha_tecnica" | "ficha_tecnica_sin_logo";
+  storage_path: string;
+  url_publica: string;
+  notas: string | null;
+  creado_en: string;
+}
+
+export async function listarFichasMultimediaPendientesAction(): Promise<
+  Resultado<FichaMultimediaPendienteDTO[]>
+> {
+  const sesionRes = await requerirSesion(["ADMIN"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const admin = obtenerClienteSupabaseAdmin();
+  const { data: rows, error } = await admin
+    .from("fichas_multimedia_pendientes")
+    .select(
+      "id, producto_id, codigo_sku, tipo_archivo, storage_path, url_publica, notas, creado_en"
+    )
+    .eq("estado", "PENDIENTE")
+    .order("creado_en", { ascending: false })
+    .limit(100);
+
+  if (error) return fallo(mapearErrorPostgres(error));
+
+  const prodIds = Array.from(
+    new Set((rows ?? []).map((r) => r.producto_id as string))
+  );
+  const { data: prods } =
+    prodIds.length > 0
+      ? await admin
+          .from("productos")
+          .select("id, descripcion")
+          .in("id", prodIds)
+      : { data: [] };
+
+  const descMap = new Map(
+    (prods ?? []).map((p) => [p.id as string, String(p.descripcion ?? "")])
+  );
+
+  return exito(
+    (rows ?? []).map((r) => ({
+      id: r.id as string,
+      producto_id: r.producto_id as string,
+      codigo_sku: String(r.codigo_sku ?? ""),
+      producto_descripcion: descMap.get(r.producto_id as string) ?? "Producto",
+      tipo_archivo: r.tipo_archivo as FichaMultimediaPendienteDTO["tipo_archivo"],
+      storage_path: String(r.storage_path ?? ""),
+      url_publica: String(r.url_publica ?? ""),
+      notas: (r.notas as string | null) ?? null,
+      creado_en: String(r.creado_en ?? ""),
+    }))
+  );
+}
+
+export async function resolverFichaMultimediaPendienteAction(input: {
+  id: string;
+  accion: "APROBAR" | "RECHAZAR";
+  motivo?: string;
+}): Promise<Resultado<{ id: string; estado: "APROBADO" | "RECHAZADO" }>> {
+  const validId = UuidSchema.safeParse(input.id);
+  if (!validId.success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario: "Identificador de ficha invalido.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN"]);
+  if (!sesionRes.ok) return sesionRes;
+  const sesion = sesionRes.datos;
+  const admin = obtenerClienteSupabaseAdmin();
+
+  const { data: item, error: errItem } = await admin
+    .from("fichas_multimedia_pendientes")
+    .select("*")
+    .eq("id", validId.data)
+    .maybeSingle();
+
+  if (errItem || !item) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario: "No se encontro la ficha pendiente.",
+      reintentable: false,
+    });
+  }
+
+  if (item.estado !== "PENDIENTE") {
+    return fallo({
+      codigo: "CONFLICTO_CONCURRENCIA",
+      mensajeUsuario: `La ficha ya fue procesada (${item.estado}).`,
+      reintentable: false,
+    });
+  }
+
+  if (input.accion === "APROBAR") {
+    const campo =
+      item.tipo_archivo === "foto"
+        ? "url_foto"
+        : item.tipo_archivo === "ficha_tecnica_sin_logo"
+          ? "url_ficha_tecnica_sin_logo"
+          : "url_ficha_tecnica";
+
+    const { error: errUpdProd } = await admin
+      .from("productos")
+      .update({ [campo]: item.url_publica })
+      .eq("id", item.producto_id);
+
+    if (errUpdProd) return fallo(mapearErrorPostgres(errUpdProd));
+
+    await admin
+      .from("fichas_multimedia_pendientes")
+      .update({
+        estado: "APROBADO",
+        revisado_por: sesion.usuarioId,
+        revisado_en: new Date().toISOString(),
+      })
+      .eq("id", validId.data);
+
+    await admin.from("auditoria_eventos").insert({
+      usuario_id: sesion.usuarioId,
+      rol_ejecutor: sesion.rol,
+      modulo: "CATALOGO_VISUAL",
+      accion: "APROBAR_FICHA_MULTIMEDIA",
+      entidad_tabla: "productos",
+      entidad_id: item.producto_id as string,
+      motivo: `Aprobacion de ${item.tipo_archivo} para SKU ${item.codigo_sku}`,
+      estado_nuevo: { [campo]: item.url_publica },
+    });
+
+    await invalidarTagsCache([CACHE_TAGS.MAESTROS_PEDIDO]);
+    return exito({ id: validId.data, estado: "APROBADO" });
+  }
+
+  // RECHAZAR: limpiar archivo temporal de Storage
+  if (item.storage_path) {
+    await admin.storage
+      .from("catalogo-multimedia")
+      .remove([String(item.storage_path)]);
+  }
+
+  const motivo = (input.motivo ?? "").trim() || "Rechazado por administrador";
+  await admin
+    .from("fichas_multimedia_pendientes")
+    .update({
+      estado: "RECHAZADO",
+      motivo_rechazo: motivo,
+      revisado_por: sesion.usuarioId,
+      revisado_en: new Date().toISOString(),
+    })
+    .eq("id", validId.data);
+
+  await admin.from("auditoria_eventos").insert({
+    usuario_id: sesion.usuarioId,
+    rol_ejecutor: sesion.rol,
+    modulo: "CATALOGO_VISUAL",
+    accion: "RECHAZAR_FICHA_MULTIMEDIA",
+    entidad_tabla: "productos",
+    entidad_id: item.producto_id as string,
+    motivo: `${motivo} (SKU ${item.codigo_sku})`,
+  });
+
+  return exito({ id: validId.data, estado: "RECHAZADO" });
 }
