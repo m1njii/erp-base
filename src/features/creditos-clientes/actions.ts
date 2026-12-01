@@ -1007,9 +1007,8 @@ export async function listarCobranzasPendientesAction(
 
   const sesion = sesionRes.datos;
   const supabase = await crearClienteSupabaseServer();
-  const admin = obtenerClienteSupabaseAdmin();
 
-  let qComps = admin
+  let qComps = supabase
     .from("comprobantes")
     .select(
       "id, almacen_id, cliente_id, tipo, numero_formateado, fecha_emision, fecha_vencimiento, moneda, tc_tienda, total_usd, total_pen, saldo_pendiente_usd, estado_tributario"
@@ -1051,19 +1050,19 @@ export async function listarCobranzasPendientesAction(
 
   const [clisRes, compsInfoRes, usersRes] = await Promise.all([
     cliIds.length > 0
-      ? admin
+      ? supabase
           .from("clientes")
           .select("id, razon_social, numero_documento")
           .in("id", cliIds)
       : Promise.resolve({ data: [], error: null }),
     compIdsPagos.length > 0
-      ? admin
+      ? supabase
           .from("comprobantes")
           .select("id, numero_formateado")
           .in("id", compIdsPagos)
       : Promise.resolve({ data: [], error: null }),
     regIds.length > 0
-      ? admin
+      ? supabase
           .from("perfiles_usuario")
           .select("id, nombres_completos")
           .in("id", regIds)

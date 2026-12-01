@@ -195,48 +195,72 @@ export function ContenedoresClient({
 
     setGuardando(true);
     try {
-      const fd = new FormData();
+      const codigoFinal = codigoContenedor.trim().toUpperCase();
+      const obsFinal = observaciones.trim();
+      const paresConArchivo: Array<[string, File]> = (
+        [
+          ["fotoCandado", fotoCandado],
+          ["fotoVoucher", fotoVoucher],
+          ["fotoApertura", fotoApertura],
+          ["fotoDescarga", fotoDescarga],
+        ] as Array<[string, File | null]>
+      ).filter((par): par is [string, File] => par[1] !== null);
+
+      const enviarContenedor = async (fd: FormData) => {
+        const resp = await fetch("/api/almacen/contenedores/evidencia", {
+          method: "POST",
+          body: fd,
+        });
+        const json = (await resp.json()) as {
+          ok: boolean;
+          datos?: { id: string };
+          error?: { mensajeUsuario?: string };
+        };
+        if (!resp.ok || !json.ok || !json.datos?.id) {
+          throw new Error(
+            json.error?.mensajeUsuario ??
+              "No se pudo guardar el control del contenedor."
+          );
+        }
+        return json.datos.id;
+      };
+
+      // Subida secuencial (1 foto por request) para respetar el limite de 4.5 MB de Vercel Serverless.
+      const fdBase = new FormData();
       if (contenedorEditando) {
-        fd.set("contenedorId", contenedorEditando.id);
+        fdBase.set("contenedorId", contenedorEditando.id);
       } else {
-        fd.set("almacenId", almacenFormId);
+        fdBase.set("almacenId", almacenFormId);
       }
-      fd.set("codigoContenedor", codigoContenedor.trim().toUpperCase());
-      if (observaciones.trim()) {
-        fd.set("observaciones", observaciones.trim());
+      fdBase.set("codigoContenedor", codigoFinal);
+      if (obsFinal) {
+        fdBase.set("observaciones", obsFinal);
       }
 
-      const pares: Array<[string, File | null]> = [
-        ["fotoCandado", fotoCandado],
-        ["fotoVoucher", fotoVoucher],
-        ["fotoApertura", fotoApertura],
-        ["fotoDescarga", fotoDescarga],
-      ];
+      if (paresConArchivo.length > 0) {
+        const [campoInicial, archivoInicial] = paresConArchivo[0];
+        const webpInicial = await convertirArchivoAWebp(archivoInicial, {
+          maxAncho: 1600,
+          maxAlto: 1800,
+          calidad: 0.85,
+        });
+        fdBase.set(campoInicial, webpInicial.file);
+      }
 
-      for (const [campo, archivo] of pares) {
-        if (!archivo) continue;
+      const registroId = await enviarContenedor(fdBase);
+
+      for (let i = 1; i < paresConArchivo.length; i++) {
+        const [campo, archivo] = paresConArchivo[i];
         const webp = await convertirArchivoAWebp(archivo, {
           maxAncho: 1600,
           maxAlto: 1800,
           calidad: 0.85,
         });
-        fd.set(campo, webp.file);
-      }
-
-      const resp = await fetch("/api/almacen/contenedores/evidencia", {
-        method: "POST",
-        body: fd,
-      });
-      const json = (await resp.json()) as {
-        ok: boolean;
-        error?: { mensajeUsuario?: string };
-      };
-      if (!resp.ok || !json.ok) {
-        setErrorForm(
-          json.error?.mensajeUsuario ??
-            "No se pudo guardar el control del contenedor."
-        );
-        return;
+        const fdExtra = new FormData();
+        fdExtra.set("contenedorId", registroId);
+        fdExtra.set("codigoContenedor", codigoFinal);
+        fdExtra.set(campo, webp.file);
+        await enviarContenedor(fdExtra);
       }
 
       setModalAbierto(false);

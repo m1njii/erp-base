@@ -127,6 +127,17 @@ export async function guardarAperturaCajaTcAction(
   if (!sesionRes.ok) return sesionRes;
 
   const d = validacion.data;
+  if (
+    sesionRes.datos.rol !== "ADMIN" &&
+    !sesionRes.datos.perfil.almacenes_autorizados.includes(d.almacenId)
+  ) {
+    return fallo({
+      codigo: "NO_AUTORIZADO",
+      mensajeUsuario: "No tienes acceso autorizado a la sede seleccionada.",
+      reintentable: false,
+    });
+  }
+
   const supabase = await crearClienteSupabaseServer();
 
   const { data, error } = await supabase.rpc("rpc_aperturar_caja_y_tc", {
@@ -306,6 +317,17 @@ export async function obtenerResumenCierreCajaAction(
   const sesionRes = await requerirSesion(["ADMIN", "CAJA_CREDITOS"]);
   if (!sesionRes.ok) return sesionRes;
 
+  if (
+    sesionRes.datos.rol !== "ADMIN" &&
+    !sesionRes.datos.perfil.almacenes_autorizados.includes(validAlm.data)
+  ) {
+    return fallo({
+      codigo: "NO_AUTORIZADO",
+      mensajeUsuario: "No tienes acceso autorizado a la sede seleccionada.",
+      reintentable: false,
+    });
+  }
+
   const fechaObj =
     fecha && /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha : obtenerFechaHoyLima();
   const supabase = await crearClienteSupabaseServer();
@@ -478,6 +500,17 @@ export async function cerrarCajaAction(
   if (!sesionRes.ok) return sesionRes;
 
   const d = validacion.data;
+  if (
+    sesionRes.datos.rol !== "ADMIN" &&
+    !sesionRes.datos.perfil.almacenes_autorizados.includes(d.almacenId)
+  ) {
+    return fallo({
+      codigo: "NO_AUTORIZADO",
+      mensajeUsuario: "No tienes acceso autorizado a la sede seleccionada.",
+      reintentable: false,
+    });
+  }
+
   const supabase = await crearClienteSupabaseServer();
   const { data, error } = await supabase.rpc("rpc_cerrar_caja", {
     p_almacen_id: d.almacenId,

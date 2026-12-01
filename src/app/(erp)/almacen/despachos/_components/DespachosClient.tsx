@@ -163,33 +163,7 @@ export function DespachosClient({
     setErrorEvidencia(null);
     setSubiendoEvidencia(true);
     try {
-      const fd = new FormData();
-      fd.set("guiaId", guiaEvidencia.guia.id);
-      if (archivoFotoDoc) {
-        const webpDoc = await convertirArchivoAWebp(archivoFotoDoc, {
-          maxAncho: 1600,
-          maxAlto: 1800,
-          calidad: 0.85,
-        });
-        fd.set("fotoGuia", webpDoc.file);
-      }
-      for (const foto of archivosMercaderia) {
-        const webpFoto = await convertirArchivoAWebp(foto, {
-          maxAncho: 1600,
-          maxAlto: 1800,
-          calidad: 0.85,
-        });
-        fd.append("fotosMercaderia", webpFoto.file);
-      }
-      if (fotosAEliminar.length > 0) {
-        fd.set("eliminarFotosMercaderia", JSON.stringify(fotosAEliminar));
-      }
-
-      const resp = await fetch("/api/almacen/despachos/evidencia", {
-        method: "POST",
-        body: fd,
-      });
-      const json = (await resp.json()) as {
+      type EvidenciaResp = {
         ok: boolean;
         datos?: {
           guiaId: string;
@@ -201,14 +175,56 @@ export function DespachosClient({
         error?: { mensajeUsuario?: string };
       };
 
-      if (!resp.ok || !json.ok || !json.datos) {
-        setErrorEvidencia(
-          json.error?.mensajeUsuario ?? "No se pudo subir la evidencia."
-        );
-        return;
+      const enviarLote = async (fd: FormData) => {
+        const resp = await fetch("/api/almacen/despachos/evidencia", {
+          method: "POST",
+          body: fd,
+        });
+        const json = (await resp.json()) as EvidenciaResp;
+        if (!resp.ok || !json.ok || !json.datos) {
+          throw new Error(
+            json.error?.mensajeUsuario ?? "No se pudo subir la evidencia."
+          );
+        }
+        return json.datos;
+      };
+
+      let actualizados: EvidenciaResp["datos"] | undefined;
+
+      // Subida secuencial (1 foto por request) para no superar el limite de 4.5 MB de Vercel Serverless.
+      if (archivoFotoDoc || fotosAEliminar.length > 0) {
+        const fdBase = new FormData();
+        fdBase.set("guiaId", guiaEvidencia.guia.id);
+        if (archivoFotoDoc) {
+          const webpDoc = await convertirArchivoAWebp(archivoFotoDoc, {
+            maxAncho: 1600,
+            maxAlto: 1800,
+            calidad: 0.85,
+          });
+          fdBase.set("fotoGuia", webpDoc.file);
+        }
+        if (fotosAEliminar.length > 0) {
+          fdBase.set("eliminarFotosMercaderia", JSON.stringify(fotosAEliminar));
+        }
+        actualizados = await enviarLote(fdBase);
       }
 
-      const actualizados = json.datos;
+      for (const foto of archivosMercaderia) {
+        const webpFoto = await convertirArchivoAWebp(foto, {
+          maxAncho: 1600,
+          maxAlto: 1800,
+          calidad: 0.85,
+        });
+        const fdFoto = new FormData();
+        fdFoto.set("guiaId", guiaEvidencia.guia.id);
+        fdFoto.append("fotosMercaderia", webpFoto.file);
+        actualizados = await enviarLote(fdFoto);
+      }
+
+      if (!actualizados) {
+        setErrorEvidencia("No se pudo subir la evidencia.");
+        return;
+      }
       setGuiaEvidencia((prev) =>
         prev
           ? {
