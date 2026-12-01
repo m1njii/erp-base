@@ -290,6 +290,7 @@ export interface ResumenCierreCajaDTO {
   creditoUsd: number;
   letrasCobradasPen: number;
   letrasCobradasUsd: number;
+  adelantosPedidosUsd: number;
   esperadoEfectivoPen: number;
   esperadoEfectivoUsd: number;
   efectivoFisicoPenGuardado: number | null;
@@ -332,7 +333,7 @@ export async function obtenerResumenCierreCajaAction(
     fecha && /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha : obtenerFechaHoyLima();
   const supabase = await crearClienteSupabaseServer();
 
-  const [aperturaRes, compsRes, pagosRes] = await Promise.all([
+  const [aperturaRes, compsRes, pagosRes, pedidosAdelantoRes] = await Promise.all([
     supabase
       .from("aperturas_caja")
       .select(
@@ -352,12 +353,20 @@ export async function obtenerResumenCierreCajaAction(
     supabase
       .from("pagos_cobranzas")
       .select("metodo_pago, moneda, monto_original, fecha_pago")
-      .eq("almacen_id", validAlm.data),
+      .eq("almacen_id", validAlm.data)
+      .eq("anulado", false),
+    supabase
+      .from("pedidos")
+      .select("adelanto_usd, creado_en, estado")
+      .eq("almacen_id", validAlm.data)
+      .gt("adelanto_usd", 0)
+      .not("estado", "in", "(FACTURADO,ANULADO,RECHAZADO)"),
   ]);
 
   if (aperturaRes.error) return fallo(mapearErrorPostgres(aperturaRes.error));
   if (compsRes.error) return fallo(mapearErrorPostgres(compsRes.error));
   if (pagosRes.error) return fallo(mapearErrorPostgres(pagosRes.error));
+  if (pedidosAdelantoRes.error) return fallo(mapearErrorPostgres(pedidosAdelantoRes.error));
 
   const fmtLima = (iso: string) =>
     new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima" }).format(
@@ -426,6 +435,13 @@ export async function obtenerResumenCierreCajaAction(
     }
   }
 
+  const adelantosPedidosUsd = Number(
+    (pedidosAdelantoRes.data ?? [])
+      .filter((p) => fmtLima(String(p.creado_en)) === fechaObj)
+      .reduce((acc, p) => acc + Number(p.adelanto_usd ?? 0), 0)
+      .toFixed(2)
+  );
+
   const ap = aperturaRes.data;
   const aperturaPen = Number(ap?.monto_apertura_pen ?? 0);
   const aperturaUsd = Number(ap?.monto_apertura_usd ?? 0);
@@ -433,7 +449,7 @@ export async function obtenerResumenCierreCajaAction(
     (aperturaPen + contadoEfectivoPen).toFixed(2)
   );
   const esperadoEfectivoUsd = Number(
-    (aperturaUsd + contadoEfectivoUsd).toFixed(2)
+    (aperturaUsd + contadoEfectivoUsd + adelantosPedidosUsd).toFixed(2)
   );
 
   return exito({
@@ -459,6 +475,7 @@ export async function obtenerResumenCierreCajaAction(
     creditoUsd: Number(creditoUsd.toFixed(2)),
     letrasCobradasPen: Number(letrasCobradasPen.toFixed(2)),
     letrasCobradasUsd: Number(letrasCobradasUsd.toFixed(2)),
+    adelantosPedidosUsd,
     esperadoEfectivoPen,
     esperadoEfectivoUsd,
     efectivoFisicoPenGuardado:

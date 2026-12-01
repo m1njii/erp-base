@@ -42,6 +42,17 @@ const UsuarioBaseSchema = z.object({
   almacenDefectoId: UuidSchema.nullable().optional(),
   almacenesAutorizados: z.array(UuidSchema).default([]),
   clienteId: UuidSchema.nullable().optional(),
+  fechaNacimiento: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Formato de fecha invalido (YYYY-MM-DD)")
+    .nullable()
+    .optional()
+    .or(z.literal("")),
+  pinAutorizacion: z
+    .string()
+    .regex(/^[0-9]{4,8}$/, "El PIN debe tener entre 4 y 8 digitos numericos")
+    .optional()
+    .or(z.literal("")),
   activo: z.boolean().default(true),
 });
 

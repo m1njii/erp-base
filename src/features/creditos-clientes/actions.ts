@@ -1023,6 +1023,7 @@ export async function listarCobranzasPendientesAction(
     .select(
       "id, cliente_id, comprobante_id, fecha_pago, metodo_pago, moneda, monto_original, tc_aplicado, monto_usd_equivalente, numero_operacion, numero_letra, fecha_vencimiento_letra, estado_letra, observacion, registrado_por"
     )
+    .eq("anulado", false)
     .order("fecha_pago", { ascending: false })
     .limit(80);
 
@@ -1207,5 +1208,45 @@ export async function actualizarEstadoLetraAction(
   return exito({
     pago_id: String(row.pago_id ?? d.pagoId),
     estado_letra: String(row.estado_letra ?? d.estadoLetra),
+  });
+}
+
+export async function revertirPagoCobranzaAction(input: {
+  pagoId: string;
+  motivo: string;
+}): Promise<
+  Resultado<{
+    pagoId: string;
+    saldoPendienteUsd: number;
+    deudaActualUsd: number;
+  }>
+> {
+  const validId = UuidSchema.safeParse(input.pagoId);
+  const motivo = input.motivo.trim();
+  if (!validId.success || motivo.length < 3) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario: "Indica un pago valido y un motivo de al menos 3 caracteres.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN", "CAJA_CREDITOS"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const supabase = await crearClienteSupabaseServer();
+  const { data, error } = await supabase.rpc("rpc_revertir_pago_cobranza", {
+    p_pago_id: validId.data,
+    p_motivo: motivo,
+  });
+
+  if (error) return fallo(mapearErrorPostgres(error));
+
+  await invalidarMaestrosPedidoCache();
+  const row = (data ?? {}) as Record<string, unknown>;
+  return exito({
+    pagoId: String(row.pago_id ?? validId.data),
+    saldoPendienteUsd: Number(row.saldo_pendiente_usd ?? 0),
+    deudaActualUsd: Number(row.deuda_actual_usd ?? 0),
   });
 }

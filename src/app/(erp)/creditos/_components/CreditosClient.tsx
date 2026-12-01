@@ -21,6 +21,7 @@ import {
   listarCobranzasPendientesAction,
   listarHistorialCreditoClienteAction,
   registrarPagoCobranzaAction,
+  revertirPagoCobranzaAction,
   type ClienteMaestroDTO,
   type ComprobantePendienteCobranzaDTO,
   type HistorialCreditoCambioDTO,
@@ -181,6 +182,11 @@ export function CreditosClient({
 
   const comprobantesPendientes = cobranzasData?.comprobantesPendientes ?? [];
   const pagosRecientes = cobranzasData?.pagosRecientes ?? [];
+
+  const [pagoRevertirId, setPagoRevertirId] = useState<string | null>(null);
+  const [motivoReversion, setMotivoReversion] = useState("");
+  const [revirtiendoPago, setRevirtiendoPago] = useState(false);
+  const [errorReversion, setErrorReversion] = useState<string | null>(null);
 
   const resumen = useMemo(() => {
     let conCredito = 0;
@@ -1123,6 +1129,23 @@ export function CreditosClient({
                             <option value="PROTESTADA">PROTESTADA</option>
                           </Select>
                         ) : null}
+
+                        {puedeEditarCredito ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setPagoRevertirId(p.id);
+                              setMotivoReversion("");
+                              setErrorReversion(null);
+                            }}
+                            className="text-xs text-[var(--status-danger-fg)]"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Revertir</span>
+                          </Button>
+                        ) : null}
                       </div>
                     </div>
                   ))}
@@ -1132,6 +1155,83 @@ export function CreditosClient({
           </Card>
         </TabsContent>
       </Tabs>
+
+      <Dialog
+        open={Boolean(pagoRevertirId)}
+        onClose={() => {
+          if (!revirtiendoPago) setPagoRevertirId(null);
+        }}
+        title="Revertir Pago de Cobranza"
+        description="Restaura el saldo pendiente del comprobante y la deuda del cliente dejando registro en auditoria."
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={revirtiendoPago}
+              onClick={() => setPagoRevertirId(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              loading={revirtiendoPago}
+              onClick={async () => {
+                if (!pagoRevertirId) return;
+                if (motivoReversion.trim().length < 3) {
+                  setErrorReversion("Ingresa un motivo (minimo 3 caracteres).");
+                  return;
+                }
+                setErrorReversion(null);
+                setRevirtiendoPago(true);
+                try {
+                  const res = await revertirPagoCobranzaAction({
+                    pagoId: pagoRevertirId,
+                    motivo: motivoReversion,
+                  });
+                  if (!res.ok) {
+                    setErrorReversion(res.error.mensajeUsuario);
+                    return;
+                  }
+                  setPagoRevertirId(null);
+                  await Promise.all([
+                    recargarCobranzas(),
+                    refetch(),
+                  ]);
+                } finally {
+                  setRevirtiendoPago(false);
+                }
+              }}
+            >
+              Confirmar Reversion
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label
+              htmlFor="motivo-reversion-pago"
+              className="mb-1 block text-xs font-semibold text-[var(--text-primary)]"
+            >
+              Motivo de reversion *
+            </label>
+            <Input
+              id="motivo-reversion-pago"
+              value={motivoReversion}
+              onChange={(e) => setMotivoReversion(e.target.value)}
+              placeholder="Ej: Pago registrado en comprobante equivocado"
+              maxLength={250}
+            />
+          </div>
+          {errorReversion ? (
+            <p className="rounded-[var(--radius-control)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs text-[var(--status-danger-fg)]">
+              {errorReversion}
+            </p>
+          ) : null}
+        </div>
+      </Dialog>
 
       <Dialog
         open={Boolean(clienteEdit)}

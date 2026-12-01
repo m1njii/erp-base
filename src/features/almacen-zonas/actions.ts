@@ -417,6 +417,149 @@ export async function ejecutarMovimientoAlmacenAction(
   });
 }
 
+export interface TrasladoEnTransitoDTO {
+  id: string;
+  numero_traslado: number;
+  almacen_origen_id: string;
+  almacen_origen_nombre: string;
+  almacen_destino_id: string;
+  almacen_destino_nombre: string;
+  motivo: string;
+  despachado_en: string | null;
+  items: Array<{
+    id: string;
+    producto_id: string;
+    producto_codigo: string;
+    producto_descripcion: string;
+    cantidad_enviada: number;
+  }>;
+}
+
+export async function listarTrasladosEnTransitoAction(
+  almacenId?: string
+): Promise<Resultado<TrasladoEnTransitoDTO[]>> {
+  const sesionRes = await requerirSesion(["ADMIN", "ALMACENERO"]);
+  if (!sesionRes.ok) return sesionRes;
+  const sesion = sesionRes.datos;
+  const supabase = await crearClienteSupabaseServer();
+
+  let q = supabase
+    .from("traslados_almacen")
+    .select(
+      "id, numero_traslado, almacen_origen_id, almacen_destino_id, motivo, despachado_en"
+    )
+    .eq("estado", "EN_TRANSITO")
+    .order("despachado_en", { ascending: false })
+    .limit(40);
+
+  if (almacenId) {
+    q = q.or(`almacen_destino_id.eq.${almacenId},almacen_origen_id.eq.${almacenId}`);
+  } else if (sesion.rol !== "ADMIN" && sesion.perfil.almacenes_autorizados.length > 0) {
+    const lista = sesion.perfil.almacenes_autorizados.join(",");
+    q = q.or(`almacen_destino_id.in.(${lista}),almacen_origen_id.in.(${lista})`);
+  }
+
+  const { data: traslados, error } = await q;
+  if (error) return fallo(mapearErrorPostgres(error));
+
+  const ids = (traslados ?? []).map((t) => t.id as string);
+  if (ids.length === 0) return exito([]);
+
+  const [almacenesRes, itemsRes] = await Promise.all([
+    supabase.from("locales_almacenes").select("id, codigo_tienda, nombre"),
+    supabase
+      .from("traslado_items")
+      .select("id, traslado_id, producto_id, cantidad_enviada")
+      .in("traslado_id", ids),
+  ]);
+
+  const almMap = new Map(
+    (almacenesRes.data ?? []).map((a) => [
+      a.id as string,
+      `${a.codigo_tienda}: ${a.nombre}`,
+    ])
+  );
+
+  const prodIds = Array.from(
+    new Set((itemsRes.data ?? []).map((i) => i.producto_id as string))
+  );
+  const { data: prods } =
+    prodIds.length > 0
+      ? await supabase
+          .from("productos")
+          .select("id, codigo, descripcion")
+          .in("id", prodIds)
+      : { data: [] };
+
+  const prodMap = new Map(
+    (prods ?? []).map((p) => [
+      p.id as string,
+      { codigo: String(p.codigo ?? ""), descripcion: String(p.descripcion ?? "") },
+    ])
+  );
+
+  const itemsPorTraslado = new Map<string, TrasladoEnTransitoDTO["items"]>();
+  for (const it of itemsRes.data ?? []) {
+    const tId = it.traslado_id as string;
+    const pInfo = prodMap.get(it.producto_id as string);
+    const arr = itemsPorTraslado.get(tId) ?? [];
+    arr.push({
+      id: it.id as string,
+      producto_id: it.producto_id as string,
+      producto_codigo: pInfo?.codigo ?? "-",
+      producto_descripcion: pInfo?.descripcion ?? "Producto",
+      cantidad_enviada: Number(it.cantidad_enviada ?? 0),
+    });
+    itemsPorTraslado.set(tId, arr);
+  }
+
+  return exito(
+    (traslados ?? []).map((t) => ({
+      id: t.id as string,
+      numero_traslado: Number(t.numero_traslado ?? 0),
+      almacen_origen_id: t.almacen_origen_id as string,
+      almacen_origen_nombre: almMap.get(t.almacen_origen_id as string) ?? "-",
+      almacen_destino_id: t.almacen_destino_id as string,
+      almacen_destino_nombre: almMap.get(t.almacen_destino_id as string) ?? "-",
+      motivo: String(t.motivo ?? ""),
+      despachado_en: (t.despachado_en as string | null) ?? null,
+      items: itemsPorTraslado.get(t.id as string) ?? [],
+    }))
+  );
+}
+
+export async function recibirTrasladoSedeAction(input: {
+  trasladoId: string;
+  observacion?: string;
+}): Promise<Resultado<{ trasladoId: string; numeroTraslado: number; itemsRecibidos: number }>> {
+  const validId = UuidSchema.safeParse(input.trasladoId);
+  if (!validId.success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario: "Identificador de traslado invalido.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN", "ALMACENERO"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const supabase = await crearClienteSupabaseServer();
+  const { data, error } = await supabase.rpc("rpc_recibir_traslado_sede", {
+    p_traslado_id: validId.data,
+    p_observacion: input.observacion?.trim() || null,
+  });
+
+  if (error) return fallo(mapearErrorPostgres(error));
+
+  const obj = (data ?? {}) as Record<string, unknown>;
+  return exito({
+    trasladoId: String(obj.traslado_id ?? validId.data),
+    numeroTraslado: Number(obj.numero_traslado ?? 0),
+    itemsRecibidos: Number(obj.items_recibidos ?? 0),
+  });
+}
+
 export async function liberarPedidoAction(
   input: LiberarPedidoInput
 ): Promise<
@@ -1446,6 +1589,7 @@ export async function listarConfiguracionMaestrosAction(): Promise<
       almacen_defecto_id: string | null;
       almacenes_autorizados: string[];
       cliente_id: string | null;
+      fecha_nacimiento: string | null;
       activo: boolean;
       ultimo_acceso_en: string | null;
     }>;
@@ -1511,7 +1655,7 @@ export async function listarConfiguracionMaestrosAction(): Promise<
       ? supabase
           .from("perfiles_usuario")
           .select(
-            "id, codigo_empleado, username, email_login, nombres_completos, rol, empresa_defecto_id, almacen_defecto_id, almacenes_autorizados, cliente_id, activo, ultimo_acceso_en"
+            "id, codigo_empleado, username, email_login, nombres_completos, rol, empresa_defecto_id, almacen_defecto_id, almacenes_autorizados, cliente_id, fecha_nacimiento, activo, ultimo_acceso_en"
           )
           .order("nombres_completos", { ascending: true })
       : Promise.resolve({ data: [], error: null }),
@@ -1578,6 +1722,7 @@ export async function listarConfiguracionMaestrosAction(): Promise<
         ? (u.almacenes_autorizados as string[])
         : [],
       cliente_id: (u.cliente_id as string | null) ?? null,
+      fecha_nacimiento: (u.fecha_nacimiento as string | null) ?? null,
       activo: Boolean(u.activo),
       ultimo_acceso_en: (u.ultimo_acceso_en as string | null) ?? null,
     })),

@@ -12,6 +12,8 @@ import {
 import {
   ejecutarMovimientoAlmacenAction,
   listarStockPorZonasAction,
+  listarTrasladosEnTransitoAction,
+  recibirTrasladoSedeAction,
 } from "@/features/almacen-zonas/actions";
 import { listarCatalogoProductosAction } from "@/features/stock-catalogo/actions";
 import { queryKeys } from "@/lib/query-keys";
@@ -121,6 +123,7 @@ export function MovimientosClient({
   ]);
 
   const [enviando, setEnviando] = useState(false);
+  const [recibiendoTrasladoId, setRecibiendoTrasladoId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resultadoOk, setResultadoOk] = useState<{
     referenciaId: string;
@@ -178,6 +181,19 @@ export function MovimientosClient({
       return res.datos;
     },
     enabled: esTrasladoSede && Boolean(almacenDestinoId),
+    staleTime: 15_000,
+  });
+
+  const {
+    data: trasladosEnTransito = [],
+    refetch: recargarTraslados,
+  } = useQuery({
+    queryKey: ["traslados-en-transito"],
+    queryFn: async () => {
+      const res = await listarTrasladosEnTransitoAction();
+      if (!res.ok) throw new Error(res.error.mensajeUsuario);
+      return res.datos;
+    },
     staleTime: 15_000,
   });
 
@@ -768,6 +784,80 @@ export function MovimientosClient({
           </Card>
         </form>
       )}
+
+      {trasladosEnTransito.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              Traslados entre Sedes en Transito ({trasladosEnTransito.length})
+            </CardTitle>
+            <CardDescription>
+              Mercaderia despachada desde otra sede pendiente de confirmacion fisica en destino.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {trasladosEnTransito.map((t) => (
+              <div
+                key={t.id}
+                className="flex flex-col gap-3 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="space-y-1 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="warning">EN TRANSITO</Badge>
+                    <span className="font-tabular font-bold text-[var(--text-primary)]">
+                      Traslado #{t.numero_traslado}
+                    </span>
+                    <span className="text-[var(--text-secondary)]">
+                      {t.almacen_origen_nombre} → {t.almacen_destino_nombre}
+                    </span>
+                  </div>
+                  <p className="text-[var(--text-secondary)]">
+                    Motivo: {t.motivo}
+                  </p>
+                  <p className="text-[var(--text-primary)]">
+                    {t.items
+                      .map(
+                        (it) =>
+                          `${it.producto_codigo} (${it.cantidad_enviada} und)`
+                      )
+                      .join(" · ")}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="brand"
+                  size="sm"
+                  loading={recibiendoTrasladoId === t.id}
+                  onClick={async () => {
+                    setErrorMsg(null);
+                    setRecibiendoTrasladoId(t.id);
+                    try {
+                      const res = await recibirTrasladoSedeAction({
+                        trasladoId: t.id,
+                      });
+                      if (!res.ok) {
+                        setErrorMsg(res.error.mensajeUsuario);
+                        return;
+                      }
+                      await Promise.all([
+                        recargarTraslados(),
+                        queryClient.invalidateQueries({
+                          queryKey: queryKeys.stockZonas(almacenOrigenId),
+                        }),
+                      ]);
+                    } finally {
+                      setRecibiendoTrasladoId(null);
+                    }
+                  }}
+                >
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  <span>Confirmar Recepcion</span>
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }

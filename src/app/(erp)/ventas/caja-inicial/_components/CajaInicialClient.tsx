@@ -1024,6 +1024,10 @@ export function CajaInicialClient({
                             <p className="font-tabular text-xl font-bold text-[var(--text-primary)]">
                               US$ {cierreData.esperadoEfectivoUsd.toFixed(2)}
                             </p>
+                            <p className="font-tabular text-[11px] text-[var(--text-secondary)]">
+                              Incluye adelantos pedidos: US${" "}
+                              {cierreData.adelantosPedidosUsd.toFixed(2)}
+                            </p>
                           </div>
                         </div>
 

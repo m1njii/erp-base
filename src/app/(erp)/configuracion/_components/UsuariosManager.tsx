@@ -78,6 +78,8 @@ export function UsuariosManager({
     almacenes[0]?.id ? [almacenes[0].id] : []
   );
   const [clienteId, setClienteId] = useState(clientes[0]?.id ?? "");
+  const [fechaNacimiento, setFechaNacimiento] = useState("");
+  const [pinAutorizacion, setPinAutorizacion] = useState("");
   const [activo, setActivo] = useState(true);
   const [guardando, setGuardando] = useState(false);
   const [errorForm, setErrorForm] = useState<string | null>(null);
@@ -132,6 +134,8 @@ export function UsuariosManager({
     setAlmacenDefectoId(sedeIni);
     setAlmacenesAutorizados(sedeIni ? [sedeIni] : []);
     setClienteId(clientes[0]?.id ?? "");
+    setFechaNacimiento("");
+    setPinAutorizacion("");
     setActivo(true);
     setErrorForm(null);
     setModalOpen(true);
@@ -156,6 +160,8 @@ export function UsuariosManager({
           : []
     );
     setClienteId(u.cliente_id ?? clientes[0]?.id ?? "");
+    setFechaNacimiento(u.fecha_nacimiento ?? "");
+    setPinAutorizacion("");
     setActivo(u.activo);
     setErrorForm(null);
     setModalOpen(true);
@@ -205,6 +211,8 @@ export function UsuariosManager({
           almacenDefectoId: esCliente ? null : almacenDefectoId || null,
           almacenesAutorizados: esCliente ? [] : almacenesAutorizados,
           clienteId: esCliente ? clienteId || null : null,
+          fechaNacimiento: fechaNacimiento.trim() || null,
+          pinAutorizacion: pinAutorizacion.trim() || undefined,
           activo,
         });
 
@@ -230,6 +238,8 @@ export function UsuariosManager({
           almacenDefectoId: esCliente ? null : almacenDefectoId || null,
           almacenesAutorizados: esCliente ? [] : almacenesAutorizados,
           clienteId: esCliente ? clienteId || null : null,
+          fechaNacimiento: fechaNacimiento.trim() || null,
+          pinAutorizacion: pinAutorizacion.trim() || undefined,
           activo,
         });
 
@@ -697,6 +707,45 @@ export function UsuariosManager({
                   )}
                 </button>
               </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="usr-fecha-nac"
+                className="mb-1 block text-xs font-semibold text-[var(--text-primary)]"
+              >
+                Fecha de Nacimiento
+              </label>
+              <Input
+                id="usr-fecha-nac"
+                type="date"
+                value={fechaNacimiento}
+                onChange={(e) => setFechaNacimiento(e.target.value)}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="usr-pin"
+                className="mb-1 block text-xs font-semibold text-[var(--text-primary)]"
+              >
+                PIN Autorizacion Caja (4-8 digitos, opcional)
+              </label>
+              <Input
+                id="usr-pin"
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]{4,8}"
+                maxLength={8}
+                value={pinAutorizacion}
+                onChange={(e) =>
+                  setPinAutorizacion(e.target.value.replace(/\D/g, ""))
+                }
+                placeholder={
+                  modoEdicion ? "Dejar vacio para mantener" : "Ej: 4821"
+                }
+              />
             </div>
           </div>
 

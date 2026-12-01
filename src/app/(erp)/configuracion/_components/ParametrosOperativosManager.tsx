@@ -8,7 +8,10 @@ import {
   guardarConfiguracionOperativaAction,
   obtenerConfiguracionOperativaAction,
 } from "@/features/configuracion-operativa/actions";
-import type { UsuarioConfigDTO } from "@/features/usuarios/actions";
+import {
+  actualizarMiPinAutorizacionAction,
+  type UsuarioConfigDTO,
+} from "@/features/usuarios/actions";
 import {
   GuardarConfiguracionOperativaSchema,
   type ConfiguracionOperativaDTO,
@@ -128,6 +131,11 @@ export function ParametrosOperativosManager({
   const [guardando, setGuardando] = useState(false);
   const [errorForm, setErrorForm] = useState<string | null>(null);
   const [mensajeOk, setMensajeOk] = useState<string | null>(null);
+  const [miPinNuevo, setMiPinNuevo] = useState("");
+  const [miPinConfirm, setMiPinConfirm] = useState("");
+  const [guardandoPin, setGuardandoPin] = useState(false);
+  const [errorPin, setErrorPin] = useState<string | null>(null);
+  const [okPin, setOkPin] = useState<string | null>(null);
 
   useEffect(() => {
     if (!data) return;
@@ -524,6 +532,103 @@ export function ParametrosOperativosManager({
           <span>Guardar Parametros</span>
         </Button>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <KeyRound className="h-4 w-4 text-[var(--accent-primary)]" aria-hidden="true" />
+            Mi PIN de Autorizacion (ADMIN)
+          </CardTitle>
+          <CardDescription>
+            Define tu propio PIN numerico (4 a 8 digitos) para autorizar aperturas o excepciones de caja sin usar el PIN semilla por defecto.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="admin-pin-nuevo"
+                className="mb-1 block text-xs font-semibold text-[var(--text-primary)]"
+              >
+                Nuevo PIN (4-8 digitos)
+              </label>
+              <Input
+                id="admin-pin-nuevo"
+                type="password"
+                inputMode="numeric"
+                maxLength={8}
+                value={miPinNuevo}
+                onChange={(e) => setMiPinNuevo(e.target.value.replace(/\D/g, ""))}
+                placeholder="Ej: 4821"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="admin-pin-confirm"
+                className="mb-1 block text-xs font-semibold text-[var(--text-primary)]"
+              >
+                Confirmar PIN
+              </label>
+              <Input
+                id="admin-pin-confirm"
+                type="password"
+                inputMode="numeric"
+                maxLength={8}
+                value={miPinConfirm}
+                onChange={(e) => setMiPinConfirm(e.target.value.replace(/\D/g, ""))}
+                placeholder="Repite tu PIN"
+              />
+            </div>
+          </div>
+
+          {errorPin ? (
+            <p className="rounded-[var(--radius-control)] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-xs font-medium text-[var(--status-danger-fg)]">
+              {errorPin}
+            </p>
+          ) : null}
+          {okPin ? (
+            <p className="rounded-[var(--radius-control)] border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-3 py-2 text-xs font-medium text-[var(--status-success-fg)]">
+              {okPin}
+            </p>
+          ) : null}
+
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              loading={guardandoPin}
+              onClick={async () => {
+                setErrorPin(null);
+                setOkPin(null);
+                if (!/^[0-9]{4,8}$/.test(miPinNuevo)) {
+                  setErrorPin("El PIN debe tener entre 4 y 8 digitos numericos.");
+                  return;
+                }
+                if (miPinNuevo !== miPinConfirm) {
+                  setErrorPin("La confirmacion no coincide con el nuevo PIN.");
+                  return;
+                }
+                setGuardandoPin(true);
+                try {
+                  const res = await actualizarMiPinAutorizacionAction(miPinNuevo);
+                  if (!res.ok) {
+                    setErrorPin(res.error.mensajeUsuario);
+                    return;
+                  }
+                  setMiPinNuevo("");
+                  setMiPinConfirm("");
+                  setOkPin("Tu PIN de autorizacion fue actualizado.");
+                } finally {
+                  setGuardandoPin(false);
+                }
+              }}
+            >
+              <KeyRound className="h-4 w-4" aria-hidden="true" />
+              <span>Actualizar Mi PIN</span>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
     </form>
   );
 }

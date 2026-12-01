@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { obtenerClienteSupabaseAdmin } from "@/server/db/supabase-admin";
 import { crearClienteSupabaseServer } from "@/server/db/supabase-server";
 import { requerirSesion } from "@/server/security/sesion-actual";
 import { UuidSchema } from "@/lib/validaciones/comunes";
+import { verificarTokenPdfTemporal } from "@/lib/pdf-token";
 import { fallo } from "@/lib/resultado";
 import { generarPdfDocumentoBinario } from "@/lib/pdf-documentos";
 
@@ -33,20 +35,6 @@ export async function GET(
   request: NextRequest,
   context: { params: Promise<{ tipo: string; id: string }> }
 ) {
-  const sesionRes = await requerirSesion([
-    "ADMIN",
-    "VENDEDOR",
-    "ALMACENERO",
-    "CAJA_CREDITOS",
-    "CLIENTE",
-  ]);
-  if (!sesionRes.ok) {
-    return NextResponse.json(sesionRes, {
-      status: sesionRes.error.codigo === "NO_AUTENTICADO" ? 401 : 403,
-    });
-  }
-
-  const sesion = sesionRes.datos;
   const { tipo: rawTipo, id: rawId } = await context.params;
   const validTipo = TipoDocRutaSchema.safeParse(rawTipo.toLowerCase());
   const validId = UuidSchema.safeParse(rawId);
@@ -64,6 +52,31 @@ export async function GET(
 
   const tipoDoc = validTipo.data;
   const docId = validId.data;
+  const tokenParam = request.nextUrl.searchParams.get("token");
+  const tokenValido = verificarTokenPdfTemporal(tipoDoc, docId, tokenParam);
+
+  let sesion: Awaited<ReturnType<typeof requerirSesion>> extends infer R
+    ? R extends { ok: true; datos: infer D }
+      ? D | null
+      : null
+    : null = null;
+
+  if (!tokenValido) {
+    const sesionRes = await requerirSesion([
+      "ADMIN",
+      "VENDEDOR",
+      "ALMACENERO",
+      "CAJA_CREDITOS",
+      "CLIENTE",
+    ]);
+    if (!sesionRes.ok) {
+      return NextResponse.json(sesionRes, {
+        status: sesionRes.error.codigo === "NO_AUTENTICADO" ? 401 : 403,
+      });
+    }
+    sesion = sesionRes.datos;
+  }
+
   const esTicket =
     request.nextUrl.searchParams.get("formato")?.toLowerCase() === "ticket";
   const quiereDescargaBinaria =
@@ -71,7 +84,9 @@ export async function GET(
     request.nextUrl.searchParams.get("pdf") === "1" ||
     request.headers.get("accept")?.includes("application/pdf") === true;
 
-  const supabase = await crearClienteSupabaseServer();
+  const supabase = tokenValido
+    ? obtenerClienteSupabaseAdmin()
+    : await crearClienteSupabaseServer();
 
   let titulo = "DOCUMENTO COMERCIAL";
   let numeroDoc = "";
@@ -123,7 +138,7 @@ export async function GET(
     }
 
     if (
-      sesion.rol === "CLIENTE" &&
+      sesion?.rol === "CLIENTE" &&
       ped.cliente_id !== sesion.perfil.cliente_id
     ) {
       return NextResponse.json(
@@ -236,7 +251,7 @@ export async function GET(
     }
 
     if (
-      sesion.rol === "CLIENTE" &&
+      sesion?.rol === "CLIENTE" &&
       comp.cliente_id !== sesion.perfil.cliente_id
     ) {
       return NextResponse.json(
@@ -311,7 +326,7 @@ export async function GET(
       );
     }
 
-    if (sesion.rol === "CLIENTE") {
+    if (sesion?.rol === "CLIENTE") {
       let pertenece = false;
       if (guia.pedido_id) {
         const { data: pedOwn } = await supabase

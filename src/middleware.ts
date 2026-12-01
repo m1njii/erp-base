@@ -152,7 +152,11 @@ export async function middleware(request: NextRequest) {
   }
 
   if (!userId) {
-    if (esRutaPublica(pathname)) {
+    if (
+      esRutaPublica(pathname) ||
+      (pathname.startsWith("/api/documentos/") &&
+        request.nextUrl.searchParams.has("token"))
+    ) {
       return response;
     }
     if (pathname.startsWith("/api/")) {

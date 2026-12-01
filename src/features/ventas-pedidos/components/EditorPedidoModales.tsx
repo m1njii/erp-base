@@ -20,6 +20,7 @@ import {
 import { facturarPedidoAction } from "@/features/facturacion-guias/actions";
 import {
   aprobarPedidoAction,
+  rechazarPedidoAction,
   type PedidoAprobacionDTO,
 } from "@/features/ventas-pedidos/actions";
 import type { ComprobanteDTO, GuiaRemisionDTO } from "@/server/security/redact";
@@ -726,6 +727,34 @@ export function ModalAprobarPedido({
     }
   };
 
+  const manejarRechazar = async () => {
+    if (motivo.trim().length < 3) {
+      setError("Ingresa un motivo (minimo 3 caracteres) para rechazar el pedido.");
+      return;
+    }
+    setError(null);
+    setProcesando(true);
+    try {
+      const res = await rechazarPedidoAction({
+        pedidoId,
+        motivo: motivo.trim(),
+      });
+      if (!res.ok) {
+        setError(res.error.mensajeUsuario);
+        return;
+      }
+      onAprobado({
+        estado: "RECHAZADO",
+        aprobacionesActuales: 0,
+        aprobacionesRequeridas,
+        confirmacionInmediata: false,
+      });
+      onClose();
+    } finally {
+      setProcesando(false);
+    }
+  };
+
   return (
     <Dialog
       open={open}
@@ -740,6 +769,14 @@ export function ModalAprobarPedido({
         <>
           <Button variant="outline" onClick={onClose} disabled={procesando}>
             Cancelar
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            disabled={procesando}
+            onClick={manejarRechazar}
+          >
+            Rechazar Pedido
           </Button>
           <Button
             variant="brand"

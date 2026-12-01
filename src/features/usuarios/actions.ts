@@ -1,5 +1,6 @@
 "use server";
 
+import { crearClienteSupabaseServer } from "@/server/db/supabase-server";
 import { obtenerClienteSupabaseAdmin } from "@/server/db/supabase-admin";
 import {
   invalidarCacheSesionUsuario,
@@ -33,8 +34,33 @@ export interface UsuarioConfigDTO {
   almacen_defecto_id: string | null;
   almacenes_autorizados: string[];
   cliente_id: string | null;
+  fecha_nacimiento: string | null;
   activo: boolean;
   ultimo_acceso_en: string | null;
+}
+
+export async function actualizarMiPinAutorizacionAction(
+  pinNuevo: string
+): Promise<Resultado<{ ok: boolean }>> {
+  const sesionRes = await requerirSesion(["ADMIN"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const pin = pinNuevo.trim();
+  if (!/^[0-9]{4,8}$/.test(pin)) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario: "El PIN debe tener entre 4 y 8 digitos numericos.",
+      reintentable: false,
+    });
+  }
+
+  const supabase = await crearClienteSupabaseServer();
+  const { error } = await supabase.rpc("rpc_actualizar_mi_pin_autorizacion", {
+    p_pin_nuevo: pin,
+  });
+
+  if (error) return fallo(mapearErrorPostgres(error));
+  return exito({ ok: true });
 }
 
 async function resolverAsignacionSedes(
@@ -250,10 +276,11 @@ export async function crearUsuarioAction(
       almacen_defecto_id: asig.almacenDefectoId,
       almacenes_autorizados: asig.almacenesAutorizados,
       cliente_id: asig.clienteId,
+      fecha_nacimiento: d.fechaNacimiento?.trim() || null,
       activo: d.activo,
     })
     .select(
-      "id, codigo_empleado, username, email_login, nombres_completos, rol, empresa_defecto_id, almacen_defecto_id, almacenes_autorizados, cliente_id, activo, ultimo_acceso_en"
+      "id, codigo_empleado, username, email_login, nombres_completos, rol, empresa_defecto_id, almacen_defecto_id, almacenes_autorizados, cliente_id, fecha_nacimiento, activo, ultimo_acceso_en"
     )
     .single();
 
@@ -282,6 +309,14 @@ export async function crearUsuarioAction(
 
   await invalidarMaestrosPedidoCache();
 
+  if (d.pinAutorizacion?.trim()) {
+    const supabase = await crearClienteSupabaseServer();
+    await supabase.rpc("rpc_admin_actualizar_pin_usuario", {
+      p_usuario_id: nuevoId,
+      p_pin_nuevo: d.pinAutorizacion.trim(),
+    });
+  }
+
   return exito({
     id: perfilCreado.id as string,
     codigo_empleado: (perfilCreado.codigo_empleado as string | null) ?? null,
@@ -297,6 +332,8 @@ export async function crearUsuarioAction(
       ? (perfilCreado.almacenes_autorizados as string[])
       : [],
     cliente_id: (perfilCreado.cliente_id as string | null) ?? null,
+    fecha_nacimiento:
+      (perfilCreado.fecha_nacimiento as string | null) ?? null,
     activo: Boolean(perfilCreado.activo),
     ultimo_acceso_en:
       (perfilCreado.ultimo_acceso_en as string | null) ?? null,
@@ -411,11 +448,12 @@ export async function actualizarUsuarioAction(
       almacen_defecto_id: asig.almacenDefectoId,
       almacenes_autorizados: asig.almacenesAutorizados,
       cliente_id: asig.clienteId,
+      fecha_nacimiento: d.fechaNacimiento?.trim() || null,
       activo: d.activo,
     })
     .eq("id", d.id)
     .select(
-      "id, codigo_empleado, username, email_login, nombres_completos, rol, empresa_defecto_id, almacen_defecto_id, almacenes_autorizados, cliente_id, activo, ultimo_acceso_en"
+      "id, codigo_empleado, username, email_login, nombres_completos, rol, empresa_defecto_id, almacen_defecto_id, almacenes_autorizados, cliente_id, fecha_nacimiento, activo, ultimo_acceso_en"
     )
     .single();
 
@@ -452,6 +490,18 @@ export async function actualizarUsuarioAction(
     invalidarMaestrosPedidoCache(),
   ]);
 
+  if (d.pinAutorizacion?.trim()) {
+    const supabase = await crearClienteSupabaseServer();
+    const { error: errPin } = await supabase.rpc(
+      "rpc_admin_actualizar_pin_usuario",
+      {
+        p_usuario_id: d.id,
+        p_pin_nuevo: d.pinAutorizacion.trim(),
+      }
+    );
+    if (errPin) return fallo(mapearErrorPostgres(errPin));
+  }
+
   return exito({
     id: actualizado.id as string,
     codigo_empleado: (actualizado.codigo_empleado as string | null) ?? null,
@@ -467,6 +517,8 @@ export async function actualizarUsuarioAction(
       ? (actualizado.almacenes_autorizados as string[])
       : [],
     cliente_id: (actualizado.cliente_id as string | null) ?? null,
+    fecha_nacimiento:
+      (actualizado.fecha_nacimiento as string | null) ?? null,
     activo: Boolean(actualizado.activo),
     ultimo_acceso_en:
       (actualizado.ultimo_acceso_en as string | null) ?? null,

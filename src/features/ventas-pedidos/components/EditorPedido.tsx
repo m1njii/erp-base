@@ -34,6 +34,7 @@ import {
   type ProductoStockGlobalDTO,
 } from "@/features/stock-catalogo/actions";
 import {
+  generarEnlacePdfFirmadoAction,
   guardarPedidoAction,
   type PedidoDetalleDTO,
 } from "@/features/ventas-pedidos/actions";
@@ -1124,23 +1125,34 @@ export function EditorPedido({
                 <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{pedidoActual.tipo} Ticket</span>
               </a>
-              <a
-                href={`https://wa.me/?text=${encodeURIComponent(
-                  `Hola, adjunto ${pedidoActual.tipo} #${pedidoActual.numero_pedido} por ${
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await generarEnlacePdfFirmadoAction({
+                    tipo: tipoPdfPedido as "proforma" | "pedido",
+                    id: pedidoActual.id,
+                  });
+                  const origin =
+                    typeof window !== "undefined" ? window.location.origin : "";
+                  const linkPdf = res.ok
+                    ? `${origin}${res.datos.rutaFirmada}`
+                    : `${origin}/api/documentos/${tipoPdfPedido}/${pedidoActual.id}/pdf?formato=a4&download=1`;
+                  const texto = `Hola, adjunto ${pedidoActual.tipo} #${pedidoActual.numero_pedido} por ${
                     monedaFacturacion === "PEN"
                       ? `S/ ${totales.totalPen.toFixed(2)}`
                       : `US$ ${totales.totalUsd.toFixed(2)}`
-                  }. Descargar PDF: ${
-                    typeof window !== "undefined" ? window.location.origin : ""
-                  }/api/documentos/${tipoPdfPedido}/${pedidoActual.id}/pdf?formato=a4&download=1`
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-emerald-600/40 bg-emerald-50 px-3 font-semibold text-emerald-800 hover:bg-emerald-100"
+                  }. Descargar PDF (enlace valido 48h): ${linkPdf}`;
+                  window.open(
+                    `https://wa.me/?text=${encodeURIComponent(texto)}`,
+                    "_blank",
+                    "noopener,noreferrer"
+                  );
+                }}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-emerald-600/40 bg-emerald-50 px-3 font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
               >
                 <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>WhatsApp</span>
-              </a>
+              </button>
 
               {detalleInicial?.comprobantes.map((comp) => (
                 <div key={comp.id} className="inline-flex flex-wrap items-center gap-1.5">
