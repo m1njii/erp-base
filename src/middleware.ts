@@ -1,13 +1,8 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import {
-  compararConstante,
-  estaBloqueada,
-  ipDesdeHeaders,
-  registrarFallo,
-} from "@/lib/limite-intentos";
 
-// /api/catalogo/sync ya no es publica: exige Bearer + x-estudio-key (ver bloque abajo).
+// /api/catalogo/sync exige formato estricto de Bearer Token por empresa en el borde;
+// la validacion SHA-256 contra BD y el rate limit por IP viven en el endpoint.
 const RUTAS_PUBLICAS = ["/login", "/api/integraciones/nubefact/webhook"];
 const AUTH_CACHE_TTL_MS = 30_000;
 const AUTH_CACHE_MAX_SIZE = 1000;
@@ -160,37 +155,13 @@ export async function middleware(request: NextRequest) {
 
   if (!userId) {
     if (pathname === "/api/catalogo/sync") {
-      const ip = ipDesdeHeaders(request.headers);
-      const claveLimite = `estudio-key:${ip}`;
-      const claveConfigurada = process.env.ESTUDIO_SHARED_KEY ?? "";
-      const claveRecibida = request.headers.get("x-estudio-key") ?? "";
-      const traeBearer = (request.headers.get("authorization") ?? "")
-        .toLowerCase()
-        .startsWith("bearer ");
-
-      if (estaBloqueada(claveLimite)) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: {
-              codigo: "NO_AUTORIZADO",
-              mensajeUsuario: "Demasiados intentos fallidos. Espera unos minutos.",
-              reintentable: true,
-            },
-          },
-          { status: 429 }
-        );
-      }
-
-      if (
-        claveConfigurada.length >= 24 &&
-        traeBearer &&
-        compararConstante(claveRecibida, claveConfigurada)
-      ) {
+      const auth = (request.headers.get("authorization") ?? "").trim();
+      const tieneTokenFormatoValido = /^Bearer\s+cat_live_[a-f0-9]{48}$/i.test(
+        auth
+      );
+      if (tieneTokenFormatoValido) {
         return response;
       }
-
-      registrarFallo(claveLimite);
     } else if (
       esRutaPublica(pathname) ||
       (pathname.startsWith("/api/documentos/") &&
