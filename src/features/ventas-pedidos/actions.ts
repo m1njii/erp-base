@@ -1,7 +1,6 @@
 "use server";
 
 import { z } from "zod";
-import { crearTokenPdfTemporal } from "@/lib/pdf-token";
 import { crearClienteSupabaseServer } from "@/server/db/supabase-server";
 import { obtenerClienteSupabaseAdmin } from "@/server/db/supabase-admin";
 import { requerirSesion } from "@/server/security/sesion-actual";
@@ -1114,34 +1113,6 @@ export async function rechazarPedidoAction(input: {
 
   await invalidarConteoPortalPendientes();
   return exito({ pedidoId: validId.data, estado: "RECHAZADO" });
-}
-
-export async function generarEnlacePdfFirmadoAction(input: {
-  tipo: "proforma" | "pedido" | "factura" | "boleta" | "nota_credito" | "guia";
-  id: string;
-}): Promise<Resultado<{ rutaFirmada: string }>> {
-  const validId = UuidSchema.safeParse(input.id);
-  if (!validId.success) {
-    return fallo({
-      codigo: "VALIDACION_FALLIDA",
-      mensajeUsuario: "Documento invalido para generar enlace.",
-      reintentable: false,
-    });
-  }
-
-  const sesionRes = await requerirSesion([
-    "ADMIN",
-    "VENDEDOR",
-    "ALMACENERO",
-    "CAJA_CREDITOS",
-    "CLIENTE",
-  ]);
-  if (!sesionRes.ok) return sesionRes;
-
-  const token = crearTokenPdfTemporal(input.tipo, validId.data);
-  return exito({
-    rutaFirmada: `/api/documentos/${input.tipo}/${validId.data}/pdf?formato=a4&download=1&token=${encodeURIComponent(token)}`,
-  });
 }
 
 const LimpiarBandejaSchema = z.object({

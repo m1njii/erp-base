@@ -162,11 +162,7 @@ export async function middleware(request: NextRequest) {
       if (tieneTokenFormatoValido) {
         return response;
       }
-    } else if (
-      esRutaPublica(pathname) ||
-      (pathname.startsWith("/api/documentos/") &&
-        request.nextUrl.searchParams.has("token"))
-    ) {
+    } else if (esRutaPublica(pathname)) {
       return response;
     }
     if (pathname.startsWith("/api/")) {

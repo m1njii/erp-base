@@ -22,14 +22,9 @@ const MIME_TO_EXT: Record<string, string> = {
   "image/jpg": "jpg",
 };
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, x-estudio-key",
-};
-
+// Sin CORS abierto (*): el Estudio consume esta API server-to-server mediante su proxy /api/erp/sync.
 function responderJson(body: unknown, status = 200) {
-  return NextResponse.json(body, { status, headers: CORS_HEADERS });
+  return NextResponse.json(body, { status });
 }
 
 interface AuthResultado {
@@ -153,7 +148,7 @@ async function autenticarEstudio(
 }
 
 export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+  return new NextResponse(null, { status: 204 });
 }
 
 export async function GET(request: NextRequest) {
