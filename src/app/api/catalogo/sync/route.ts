@@ -165,7 +165,7 @@ export async function GET(request: NextRequest) {
     )
     .eq("activo", true)
     .order("codigo", { ascending: true })
-    .limit(100);
+    .limit(500);
 
   if (q.length > 0) {
     const clean = q.replace(/[%(),]/g, " ").trim();

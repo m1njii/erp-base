@@ -357,7 +357,7 @@ export async function obtenerResumenCierreCajaAction(
       .eq("anulado", false),
     supabase
       .from("pedidos")
-      .select("adelanto_usd, creado_en, estado")
+      .select("adelanto_usd, fecha_emision, estado")
       .eq("almacen_id", validAlm.data)
       .gt("adelanto_usd", 0)
       .not("estado", "in", "(FACTURADO,ANULADO,RECHAZADO)"),
@@ -437,7 +437,7 @@ export async function obtenerResumenCierreCajaAction(
 
   const adelantosPedidosUsd = Number(
     (pedidosAdelantoRes.data ?? [])
-      .filter((p) => fmtLima(String(p.creado_en)) === fechaObj)
+      .filter((p) => fmtLima(String(p.fecha_emision)) === fechaObj)
       .reduce((acc, p) => acc + Number(p.adelanto_usd ?? 0), 0)
       .toFixed(2)
   );
