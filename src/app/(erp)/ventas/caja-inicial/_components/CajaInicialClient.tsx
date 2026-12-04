@@ -212,18 +212,20 @@ export function CajaInicialClient({
     router.refresh();
   };
 
+  const [fechaCierre, setFechaCierre] = useState(fechaHoyLima);
+
   const {
     data: cierreData,
     isLoading: cargandoCierre,
     error: errorCierreQuery,
     refetch: recargarCierre,
   } = useQuery({
-    queryKey: ["cierre-caja", contexto.almacenActivo?.id ?? "none", fechaHoyLima],
+    queryKey: ["cierre-caja", contexto.almacenActivo?.id ?? "none", fechaCierre],
     queryFn: async () => {
       if (!contexto.almacenActivo?.id) return null;
       const res = await obtenerResumenCierreCajaAction(
         contexto.almacenActivo.id,
-        fechaHoyLima
+        fechaCierre
       );
       if (!res.ok) throw new Error(res.error.mensajeUsuario);
       return res.datos;
@@ -272,7 +274,7 @@ export function CajaInicialClient({
     try {
       const res = await cerrarCajaAction({
         almacenId: contexto.almacenActivo.id,
-        fecha: fechaHoyLima,
+        fecha: fechaCierre,
         efectivoFisicoPen: fisicoPenObs,
         efectivoFisicoUsd: fisicoUsdObs,
         observaciones: observacionesCierre.trim() || undefined,
@@ -282,7 +284,7 @@ export function CajaInicialClient({
         return;
       }
       setOkCierre(
-        `Cierre de caja registrado (${fechaHoyLima}). Diferencia PEN: S/ ${difPenCalc.toFixed(2)} | USD: US$ ${difUsdCalc.toFixed(2)}.`
+        `Cierre de caja registrado (${fechaCierre}). Diferencia PEN: S/ ${difPenCalc.toFixed(2)} | USD: US$ ${difUsdCalc.toFixed(2)}.`
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["cierre-caja"] }),
@@ -383,8 +385,10 @@ export function CajaInicialClient({
         accessorKey: "vigente",
         header: "Estado",
         cell: ({ row }) =>
-          row.original.vigente ? (
-            <Badge variant="success">Vigente</Badge>
+          row.original.vigente && row.original.fecha === fechaHoyLima ? (
+            <Badge variant="success">Vigente Hoy</Badge>
+          ) : row.original.vigente ? (
+            <Badge variant="warning">Ultimo (Dia anterior)</Badge>
           ) : (
             <Badge variant="neutral">Historico</Badge>
           ),
@@ -828,6 +832,15 @@ export function CajaInicialClient({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    type="date"
+                    value={fechaCierre}
+                    onChange={(e) => {
+                      if (e.target.value) setFechaCierre(e.target.value);
+                    }}
+                    className="w-36 text-xs"
+                    aria-label="Fecha de cierre de caja"
+                  />
                   <Button
                     type="button"
                     variant="outline"
@@ -840,7 +853,7 @@ export function CajaInicialClient({
                   {contexto.almacenActivo?.id ? (
                     <>
                       <a
-                        href={`/api/caja/cierre/pdf?almacenId=${encodeURIComponent(contexto.almacenActivo.id)}&fecha=${encodeURIComponent(fechaHoyLima)}`}
+                        href={`/api/caja/cierre/pdf?almacenId=${encodeURIComponent(contexto.almacenActivo.id)}&fecha=${encodeURIComponent(fechaCierre)}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
@@ -849,7 +862,7 @@ export function CajaInicialClient({
                         <span>Vista Imprimible</span>
                       </a>
                       <a
-                        href={`/api/caja/cierre/pdf?almacenId=${encodeURIComponent(contexto.almacenActivo.id)}&fecha=${encodeURIComponent(fechaHoyLima)}&download=1`}
+                        href={`/api/caja/cierre/pdf?almacenId=${encodeURIComponent(contexto.almacenActivo.id)}&fecha=${encodeURIComponent(fechaCierre)}&download=1`}
                         className="inline-flex min-h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--brand-steel)] bg-[var(--brand-steel-soft)] px-3 text-xs font-semibold text-[var(--brand-steel)] hover:bg-[var(--bg-subtle)]"
                       >
                         <FileDown className="h-4 w-4" aria-hidden="true" />
@@ -859,6 +872,32 @@ export function CajaInicialClient({
                   ) : null}
                 </div>
               </div>
+
+              {cierreData?.aperturasAbiertasAnteriores &&
+              cierreData.aperturasAbiertasAnteriores.length > 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <span>
+                    Cajas de dias anteriores aun en estado <strong>ABIERTA</strong>:{" "}
+                    {cierreData.aperturasAbiertasAnteriores
+                      .map((a) => a.fecha)
+                      .join(", ")}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {cierreData.aperturasAbiertasAnteriores.map((a) => (
+                      <Button
+                        key={a.id}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setFechaCierre(a.fecha)}
+                        className="h-7 border-amber-400 bg-white px-2 text-[11px]"
+                      >
+                        Cerrar {a.fecha}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
               {errorCierreQuery ? (
                 <div
@@ -1309,8 +1348,10 @@ export function CajaInicialClient({
                       <span className="font-tabular text-sm font-bold text-[var(--text-primary)]">
                         {item.fecha}
                       </span>
-                      {item.vigente ? (
-                        <Badge variant="success">Vigente</Badge>
+                      {item.vigente && item.fecha === fechaHoyLima ? (
+                        <Badge variant="success">Vigente Hoy</Badge>
+                      ) : item.vigente ? (
+                        <Badge variant="warning">Ultimo (Dia anterior)</Badge>
                       ) : (
                         <Badge variant="neutral">Historico</Badge>
                       )}

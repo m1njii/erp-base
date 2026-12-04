@@ -131,6 +131,8 @@ const PedidoBaseSchema = z.object({
   estado: z.string(),
   fecha_emision: z.string(),
   fecha_despacho_programada: z.string().nullable(),
+  nota_ruta: z.string().nullable().optional(),
+  despachado_ruta_en: z.string().nullable().optional(),
   condicion_venta: z.enum(["CONTADO", "CREDITO"]),
   dias_vencimiento: z.coerce.number(),
   moneda_facturacion: z.enum(["USD", "PEN"]),

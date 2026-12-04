@@ -995,10 +995,17 @@ export async function guardarPedidoAction(
         )
       : 0;
 
+  const patchPedido: Record<string, unknown> = {};
   if (d.accion === "GENERAR_SEPARACION" || adelantoClamped > 0) {
+    patchPedido.adelanto_usd = adelantoClamped;
+  }
+  if (d.cabecera.notaRuta !== undefined) {
+    patchPedido.nota_ruta = d.cabecera.notaRuta.trim() || null;
+  }
+  if (Object.keys(patchPedido).length > 0) {
     await obtenerClienteSupabaseAdmin()
       .from("pedidos")
-      .update({ adelanto_usd: adelantoClamped })
+      .update(patchPedido)
       .eq("id", pedidoOutId);
   }
 
@@ -1165,4 +1172,109 @@ export async function limpiarBandejaPorEstadoAction(
   return exito({
     limpiados: Number(resObj.limpiados ?? 0),
   });
+}
+
+export async function editarPedidoAprobadoAdminAction(
+  input: GuardarPedidoInput
+): Promise<Resultado<PedidoSegunRolDTO>> {
+  const validacion = GuardarPedidoSchema.safeParse(input);
+  if (!validacion.success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario:
+        validacion.error.issues[0]?.message ?? "Datos del pedido invalidos.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN"]);
+  if (!sesionRes.ok) return sesionRes;
+  const sesion = sesionRes.datos;
+  const d = validacion.data;
+
+  if (!d.pedidoId) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario: "Se requiere el identificador del pedido aprobado.",
+      reintentable: false,
+    });
+  }
+
+  const supabase = await crearClienteSupabaseServer();
+  const pCabecera = {
+    empresa_id: d.cabecera.empresaId,
+    almacen_id: d.cabecera.almacenId,
+    cliente_id: d.cabecera.clienteId,
+    vendedor_id: d.cabecera.vendedorId ?? sesion.usuarioId,
+    condicion_venta: d.cabecera.condicionVenta,
+    dias_vencimiento:
+      d.cabecera.condicionVenta === "CREDITO" ? d.cabecera.diasVencimiento : 0,
+    modalidad_cobro_credito:
+      d.cabecera.condicionVenta === "CREDITO"
+        ? d.cabecera.modalidadCobroCredito ?? null
+        : null,
+    lista_precio_id: d.cabecera.listaPrecioId ?? null,
+    moneda_facturacion: d.cabecera.monedaFacturacion,
+    es_exportacion_fob: d.cabecera.esExportacionFob,
+    orden_compra_cliente: d.cabecera.ordenCompraCliente ?? null,
+    observaciones_despacho_pago: d.cabecera.observacionesDespachoPago ?? null,
+    requiere_guia: d.cabecera.requiereGuia,
+    punto_entrega_direccion: d.cabecera.puntoEntregaDireccion ?? null,
+    punto_entrega_ubigeo: d.cabecera.puntoEntregaUbigeo ?? null,
+    receptor_nombre: d.cabecera.receptorNombre ?? null,
+    receptor_dni: d.cabecera.receptorDni ?? null,
+    agencia_transporte_id: d.cabecera.agenciaTransporteId ?? null,
+    tipo_transporte: d.cabecera.tipoTransporte,
+    fecha_despacho_programada: d.cabecera.fechaDespachoProgramada ?? null,
+    nota_ruta: d.cabecera.notaRuta?.trim() || null,
+  };
+
+  const pItems = d.items.map((it) => ({
+    producto_id: it.productoId,
+    cantidad: it.cantidad,
+    pu_usd_con_igv: it.puUsdConIgv,
+    zonas: it.zonas.map((z) => ({
+      zona_id: z.zonaId,
+      cantidad_asignada: z.cantidadAsignada,
+    })),
+  }));
+
+  const { data: rpcRes, error: errRpc } = await supabase.rpc(
+    "rpc_editar_pedido_aprobado_admin",
+    {
+      p_pedido_id: d.pedidoId,
+      p_cabecera: pCabecera,
+      p_items: pItems,
+    }
+  );
+
+  if (errRpc) {
+    return fallo(mapearErrorPostgres(errRpc));
+  }
+
+  const resMeta = rpcRes as { total_usd?: number } | null;
+  const totalRpcUsd = Number(resMeta?.total_usd ?? 0);
+  if (d.cabecera.adelantoUsd !== undefined) {
+    const adelantoClamped = Number(
+      Math.min(totalRpcUsd, Math.max(0, d.cabecera.adelantoUsd)).toFixed(2)
+    );
+    await obtenerClienteSupabaseAdmin()
+      .from("pedidos")
+      .update({ adelanto_usd: adelantoClamped })
+      .eq("id", d.pedidoId);
+  }
+
+  const { data: pedidoRow, error: errFetch } = await supabase
+    .from("v_pedidos_operativos")
+    .select("*")
+    .eq("id", d.pedidoId)
+    .single();
+
+  if (errFetch || !pedidoRow) {
+    return fallo(mapearErrorPostgres(errFetch));
+  }
+
+  await invalidarConteoPortalPendientes();
+  const dto = sanitizarPedidoPorRol(sesion.rol, pedidoRow);
+  return exito(asegurarSinClavesSensibles(sesion.rol, dto));
 }

@@ -801,7 +801,7 @@ export function ErpShell({
                 </span>
                 <span className="font-tabular font-bold text-[var(--text-primary)]">
                   {contexto.tcVigente
-                    ? `S/ ${contexto.tcVigente.tc_tienda_venta.toFixed(2)}`
+                    ? `S/ ${contexto.tcVigente.tc_tienda_venta.toFixed(3)}`
                     : "No definido"}
                 </span>
               </div>
@@ -812,7 +812,7 @@ export function ErpShell({
                 </span>
                 <span className="font-tabular font-bold text-[var(--text-primary)]">
                   {contexto.tcVigente
-                    ? `S/ ${contexto.tcVigente.tc_sunat_venta.toFixed(2)}`
+                    ? `S/ ${contexto.tcVigente.tc_sunat_venta.toFixed(3)}`
                     : "No definido"}
                 </span>
               </div>

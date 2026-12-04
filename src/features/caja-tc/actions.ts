@@ -300,6 +300,7 @@ export interface ResumenCierreCajaDTO {
   cantidadComprobantes: number;
   cantidadPagos: number;
   observaciones: string | null;
+  aperturasAbiertasAnteriores: Array<{ id: string; fecha: string }>;
 }
 
 export async function obtenerResumenCierreCajaAction(
@@ -333,7 +334,7 @@ export async function obtenerResumenCierreCajaAction(
     fecha && /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha : obtenerFechaHoyLima();
   const supabase = await crearClienteSupabaseServer();
 
-  const [aperturaRes, compsRes, pagosRes, pedidosAdelantoRes] = await Promise.all([
+  const [aperturaRes, compsRes, pagosRes, pedidosAdelantoRes, abiertasAntRes] = await Promise.all([
     supabase
       .from("aperturas_caja")
       .select(
@@ -361,6 +362,14 @@ export async function obtenerResumenCierreCajaAction(
       .eq("almacen_id", validAlm.data)
       .gt("adelanto_usd", 0)
       .not("estado", "in", "(FACTURADO,ANULADO,RECHAZADO)"),
+    supabase
+      .from("aperturas_caja")
+      .select("id, fecha")
+      .eq("almacen_id", validAlm.data)
+      .eq("estado", "ABIERTA")
+      .lt("fecha", obtenerFechaHoyLima())
+      .order("fecha", { ascending: false })
+      .limit(5),
   ]);
 
   if (aperturaRes.error) return fallo(mapearErrorPostgres(aperturaRes.error));
@@ -497,6 +506,10 @@ export async function obtenerResumenCierreCajaAction(
     cantidadComprobantes: compsDia.length,
     cantidadPagos: pagosDia.length,
     observaciones: (ap?.observaciones as string | null) ?? null,
+    aperturasAbiertasAnteriores: (abiertasAntRes.data ?? []).map((a) => ({
+      id: String(a.id),
+      fecha: String(a.fecha),
+    })),
   });
 }
 

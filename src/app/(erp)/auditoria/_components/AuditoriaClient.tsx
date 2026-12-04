@@ -26,6 +26,85 @@ function formatearFechaHoraLima(iso: string): string {
   }).format(new Date(iso));
 }
 
+const CAMPOS_OCULTOS_LEGIBLES = new Set([
+  "id",
+  "empresa_id",
+  "almacen_id",
+  "registrado_por",
+  "actualizado_por",
+  "creado_por",
+  "usuario_id",
+  "url_foto_candado",
+  "url_foto_voucher",
+  "url_foto_apertura",
+  "url_foto_descarga_completa",
+]);
+
+const ETIQUETAS_CAMPOS: Record<string, string> = {
+  estado: "Estado",
+  codigo_contenedor: "Codigo contenedor",
+  hora_inicio: "Hora inicio",
+  hora_fin: "Hora fin",
+  creado_en: "Registrado el",
+  actualizado_en: "Actualizado el",
+  observaciones: "Observaciones",
+  registrado_por_nombre: "Registrado por",
+  codigo_pedido: "Codigo pedido",
+  codigo_comprobante: "Comprobante",
+  monto_total: "Monto total",
+  total: "Total",
+  moneda: "Moneda",
+  sku: "SKU",
+  cantidad: "Cantidad",
+  motivo: "Motivo",
+  nota_ruta: "Nota de ruta",
+  fecha_despacho_programada: "Despacho programado",
+};
+
+function formatearValorLegible(clave: string, valor: unknown): string {
+  if (valor === null || valor === undefined || valor === "") return "—";
+  if (typeof valor === "boolean") return valor ? "Si" : "No";
+  if (typeof valor === "number") return String(valor);
+  if (typeof valor === "string") {
+    if (
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(valor) &&
+      !Number.isNaN(new Date(valor).getTime())
+    ) {
+      return new Intl.DateTimeFormat("es-PE", {
+        timeZone: "America/Lima",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(new Date(valor));
+    }
+    return valor;
+  }
+  if (Array.isArray(valor)) return `${valor.length} elemento(s)`;
+  return `${clave}: [objeto]`;
+}
+
+function extraerFilasLegibles(
+  datos: Record<string, unknown> | null | undefined
+): Array<{ clave: string; etiqueta: string; valor: string }> {
+  if (!datos || typeof datos !== "object") return [];
+  return Object.entries(datos)
+    .filter(([k, v]) => {
+      if (CAMPOS_OCULTOS_LEGIBLES.has(k)) return false;
+      if (v === null || v === undefined || v === "") return false;
+      return true;
+    })
+    .map(([k, v]) => ({
+      clave: k,
+      etiqueta:
+        ETIQUETAS_CAMPOS[k] ??
+        k.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()),
+      valor: formatearValorLegible(k, v),
+    }));
+}
+
 function variantAccion(accion: string): BadgeVariant {
   const a = accion.toUpperCase();
   if (a.includes("ANUL") || a.includes("RECHAZ") || a.includes("DESACTIV") || a.includes("BLOQUE")) {
@@ -68,6 +147,7 @@ export function AuditoriaClient({
   const [eventoDetalle, setEventoDetalle] = useState<AuditoriaEventoDTO | null>(
     null
   );
+  const [mostrarJsonTecnico, setMostrarJsonTecnico] = useState(false);
 
   const esInicial =
     !filtros.usuarioId &&
@@ -179,7 +259,10 @@ export function AuditoriaClient({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => setEventoDetalle(row.original)}
+          onClick={() => {
+            setMostrarJsonTecnico(false);
+            setEventoDetalle(row.original);
+          }}
         >
           <Eye className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Ver</span>
@@ -432,28 +515,95 @@ export function AuditoriaClient({
             <p>
               <strong>Motivo:</strong> {eventoDetalle.motivo ?? "-"}
             </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3">
-                <p className="mb-1.5 font-bold text-[var(--text-secondary)]">
-                  Estado Anterior
-                </p>
-                <pre className="max-h-60 overflow-auto font-mono text-[11px] whitespace-pre-wrap">
-                  {eventoDetalle.estado_anterior
-                    ? JSON.stringify(eventoDetalle.estado_anterior, null, 2)
-                    : "null"}
-                </pre>
-              </div>
-              <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3">
-                <p className="mb-1.5 font-bold text-[var(--brand-steel)]">
-                  Estado Nuevo
-                </p>
-                <pre className="max-h-60 overflow-auto font-mono text-[11px] whitespace-pre-wrap">
-                  {eventoDetalle.estado_nuevo
-                    ? JSON.stringify(eventoDetalle.estado_nuevo, null, 2)
-                    : "null"}
-                </pre>
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Resumen legible de cambios realizados.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setMostrarJsonTecnico((prev) => !prev)}
+                className="h-7 px-2.5 text-[11px]"
+              >
+                {mostrarJsonTecnico ? "Ver resumen legible" : "Ver JSON tecnico"}
+              </Button>
             </div>
+
+            {mostrarJsonTecnico ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3">
+                  <p className="mb-1.5 font-bold text-[var(--text-secondary)]">
+                    Estado Anterior
+                  </p>
+                  <pre className="max-h-60 overflow-auto font-mono text-[11px] whitespace-pre-wrap">
+                    {eventoDetalle.estado_anterior
+                      ? JSON.stringify(eventoDetalle.estado_anterior, null, 2)
+                      : "Sin registro previo"}
+                  </pre>
+                </div>
+                <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3">
+                  <p className="mb-1.5 font-bold text-[var(--brand-steel)]">
+                    Estado Nuevo
+                  </p>
+                  <pre className="max-h-60 overflow-auto font-mono text-[11px] whitespace-pre-wrap">
+                    {eventoDetalle.estado_nuevo
+                      ? JSON.stringify(eventoDetalle.estado_nuevo, null, 2)
+                      : "Sin datos nuevos"}
+                  </pre>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3 space-y-1.5">
+                  <p className="font-bold text-[var(--text-secondary)]">
+                    Antes del cambio
+                  </p>
+                  {extraerFilasLegibles(eventoDetalle.estado_anterior).length === 0 ? (
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      Registro inicial (sin estado previo).
+                    </p>
+                  ) : (
+                    <dl className="space-y-1">
+                      {extraerFilasLegibles(eventoDetalle.estado_anterior).map(
+                        (f) => (
+                          <div key={f.etiqueta} className="flex justify-between gap-2">
+                            <dt className="text-[var(--text-secondary)]">{f.etiqueta}:</dt>
+                            <dd className="text-right font-semibold text-[var(--text-primary)]">
+                              {f.valor}
+                            </dd>
+                          </div>
+                        )
+                      )}
+                    </dl>
+                  )}
+                </div>
+
+                <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3 space-y-1.5">
+                  <p className="font-bold text-[var(--brand-steel)]">
+                    Despues del cambio
+                  </p>
+                  {extraerFilasLegibles(eventoDetalle.estado_nuevo).length === 0 ? (
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      Sin cambios adicionales registrados.
+                    </p>
+                  ) : (
+                    <dl className="space-y-1">
+                      {extraerFilasLegibles(eventoDetalle.estado_nuevo).map(
+                        (f) => (
+                          <div key={f.etiqueta} className="flex justify-between gap-2">
+                            <dt className="text-[var(--text-secondary)]">{f.etiqueta}:</dt>
+                            <dd className="text-right font-semibold text-[var(--text-primary)]">
+                              {f.valor}
+                            </dd>
+                          </div>
+                        )
+                      )}
+                    </dl>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         ) : null}
       </Dialog>

@@ -34,6 +34,7 @@ import {
   type ProductoStockGlobalDTO,
 } from "@/features/stock-catalogo/actions";
 import {
+  editarPedidoAprobadoAdminAction,
   guardarPedidoAction,
   type PedidoDetalleDTO,
 } from "@/features/ventas-pedidos/actions";
@@ -277,6 +278,8 @@ export function EditorPedido({
 
   const pedidoActual = detalleInicial?.pedido ?? null;
   const pedidoInterno = esPedidoInterno(pedidoActual) ? pedidoActual : null;
+  const esEdicionAdminAprobado =
+    esAdmin && pedidoActual?.estado === "APROBADO";
   const esEditablePorEstado =
     !pedidoActual ||
     [
@@ -285,7 +288,8 @@ export function EditorPedido({
       "SEPARADO",
       "PENDIENTE_APROBACION",
       "RECHAZADO",
-    ].includes(pedidoActual.estado);
+    ].includes(pedidoActual.estado) ||
+    esEdicionAdminAprobado;
   const editable = puedeCrearOEditar && esEditablePorEstado;
 
   // Estado de cabecera comercial, crediticia y logistica
@@ -360,6 +364,9 @@ export function EditorPedido({
   );
   const [fechaDespachoProgramada, setFechaDespachoProgramada] = useState<string>(
     pedidoActual?.fecha_despacho_programada ?? fechaHoyLima
+  );
+  const [notaRuta, setNotaRuta] = useState<string>(
+    pedidoActual?.nota_ruta ?? ""
   );
   const [ordenCompraCliente, setOrdenCompraCliente] = useState<string>(
     pedidoActual && "orden_compra_cliente" in pedidoActual
@@ -783,6 +790,7 @@ export function EditorPedido({
           agenciaTransporteId: agenciaTransporteId || null,
           tipoTransporte,
           fechaDespachoProgramada: fechaDespachoProgramada || undefined,
+          notaRuta: notaRuta.trim() || undefined,
         },
         items: lineas.map((l) => ({
           productoId: l.productoId,
@@ -982,8 +990,8 @@ export function EditorPedido({
                   : "Editor de Pedido / Proforma"}
             </h1>
             <p className="font-tabular text-xs text-[var(--text-secondary)]">
-              T.C. Tienda: <strong>S/ {tcTienda.toFixed(2)}</strong> · T.C.
-              SUNAT: <strong>S/ {tcSunat.toFixed(2)}</strong>
+              T.C. Tienda: <strong>S/ {tcTienda.toFixed(3)}</strong> · T.C.
+              SUNAT: <strong>S/ {tcSunat.toFixed(3)}</strong>
               {pedidoInterno?.expira_separacion_en
                 ? ` · Reserva vigente hasta ${new Date(pedidoInterno.expira_separacion_en).toLocaleString("es-PE")}`
                 : ""}
@@ -992,7 +1000,102 @@ export function EditorPedido({
 
           {/* Botones Transaccionales */}
           <div className="flex flex-wrap items-center gap-2">
-            {editable ? (
+            {editable && esEdicionAdminAprobado ? (
+              <Button
+                variant="brand"
+                size="sm"
+                loading={enviandoAccion === "EDITAR_ADMIN_APROBADO"}
+                disabled={Boolean(enviandoAccion) || lineas.length === 0 || !clienteSeleccionado}
+                onClick={async () => {
+                  if (!pedidoActual || !clienteSeleccionado) return;
+                  setMensajeError(null);
+                  setMensajeExito(null);
+                  for (const l of lineas) {
+                    const sumaZonas = l.zonas.reduce(
+                      (acc, z) => acc + z.cantidadAsignada,
+                      0
+                    );
+                    if (sumaZonas !== l.cantidad) {
+                      setMensajeError(
+                        `El producto ${l.codigo} debe tener zonas asignadas sumando exactamente ${l.cantidad} unidades (asignado: ${sumaZonas}).`
+                      );
+                      return;
+                    }
+                  }
+                  setEnviandoAccion("EDITAR_ADMIN_APROBADO");
+                  try {
+                    const res = await editarPedidoAprobadoAdminAction({
+                      pedidoId: pedidoActual.id,
+                      accion: "GUARDAR_BORRADOR",
+                      idempotencyKey: generarUuidSeguro(),
+                      cabecera: {
+                        empresaId: contexto.empresa.id,
+                        almacenId,
+                        clienteId: clienteSeleccionado.id,
+                        vendedorId: vendedorId || null,
+                        condicionVenta,
+                        diasVencimiento:
+                          condicionVenta === "CREDITO" ? diasVencimiento : 0,
+                        modalidadCobroCredito:
+                          condicionVenta === "CREDITO"
+                            ? modalidadCobroCredito || undefined
+                            : undefined,
+                        listaPrecioId: listaPrecioId || undefined,
+                        monedaFacturacion,
+                        esExportacionFob: fobsAplicable,
+                        adelantoUsd: Math.max(0, Number(adelantoUsd || 0)),
+                        ordenCompraCliente:
+                          ordenCompraCliente.trim() || undefined,
+                        observacionesDespachoPago:
+                          observacionesDespachoPago.trim() || undefined,
+                        requiereGuia,
+                        puntoEntregaDireccion:
+                          puntoEntregaDireccion.trim() || undefined,
+                        puntoEntregaUbigeo:
+                          puntoEntregaUbigeo.trim() || undefined,
+                        receptorNombre: receptorNombre.trim() || undefined,
+                        receptorDni: receptorDni.trim() || undefined,
+                        agenciaTransporteId: agenciaTransporteId || null,
+                        tipoTransporte,
+                        fechaDespachoProgramada:
+                          fechaDespachoProgramada || undefined,
+                        notaRuta: notaRuta.trim() || undefined,
+                      },
+                      items: lineas.map((l) => ({
+                        productoId: l.productoId,
+                        cantidad: l.cantidad,
+                        puUsdConIgv: l.puUsdConIgv,
+                        zonas: l.zonas.map((z) => ({
+                          zonaId: z.zonaId,
+                          cantidadAsignada: z.cantidadAsignada,
+                        })),
+                      })),
+                    });
+                    if (!res.ok) {
+                      setMensajeError(res.error.mensajeUsuario);
+                      return;
+                    }
+                    await Promise.all([
+                      queryClient.invalidateQueries({
+                        queryKey: queryKeys.bandejaVentas(),
+                      }),
+                      queryClient.invalidateQueries({
+                        queryKey: queryKeys.pedido(res.datos.id),
+                      }),
+                    ]);
+                    setMensajeExito(
+                      `Pedido aprobado #${res.datos.numero_pedido} actualizado por Administrador.`
+                    );
+                    router.refresh();
+                  } finally {
+                    setEnviandoAccion(null);
+                  }
+                }}
+              >
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                <span>Guardar Cambios (Admin)</span>
+              </Button>
+            ) : editable ? (
               <>
                 <Button
                   variant="outline"
@@ -1054,6 +1157,18 @@ export function EditorPedido({
                   <span>Enviar a Aprobacion</span>
                 </Button>
               </>
+            ) : null}
+
+            {pedidoActual &&
+            puedeAprobarOFacturar &&
+            pedidoActual.estado === "FACTURADO" ? (
+              <Link
+                href="/ventas/anular"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--brand-crimson)] bg-[var(--brand-crimson)]/10 px-3 text-xs font-semibold text-[var(--brand-crimson)] hover:bg-[var(--brand-crimson)]/15"
+              >
+                <FileText className="h-4 w-4" aria-hidden="true" />
+                <span>Emitir Nota de Credito</span>
+              </Link>
             ) : null}
 
             {pedidoActual &&
@@ -1534,6 +1649,19 @@ export function EditorPedido({
                 disabled={!editable}
                 value={fechaDespachoProgramada}
                 onChange={(e) => setFechaDespachoProgramada(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
+                Nota / Motivo de Ruta
+              </label>
+              <Input
+                disabled={!editable}
+                value={notaRuta}
+                onChange={(e) => setNotaRuta(e.target.value)}
+                placeholder="Ej: Salir a ruta lunes por entrega urgente"
+                maxLength={500}
               />
             </div>
 

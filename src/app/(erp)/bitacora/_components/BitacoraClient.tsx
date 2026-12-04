@@ -45,6 +45,25 @@ const BADGE_TIPO: Record<string, BadgeVariant> = {
   RECLAMO: "danger",
 };
 
+function formatearFechaLima(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Lima",
+  }).format(d);
+}
+
+function formatearHoraLima(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(11, 16);
+  return new Intl.DateTimeFormat("es-PE", {
+    timeZone: "America/Lima",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(d);
+}
+
 export function BitacoraClient({
   contextoInicial,
   clientesIniciales,
@@ -157,10 +176,10 @@ export function BitacoraClient({
       cell: ({ row }) => (
         <div className="space-y-0.5 font-tabular text-xs whitespace-nowrap">
           <p className="font-semibold text-[var(--text-primary)]">
-            {row.original.creado_en.slice(0, 10)}
+            {formatearFechaLima(row.original.creado_en)}
           </p>
           <p className="text-[var(--text-secondary)]">
-            {row.original.creado_en.slice(11, 16)}
+            {formatearHoraLima(row.original.creado_en)}
           </p>
         </div>
       ),
@@ -365,7 +384,8 @@ export function BitacoraClient({
                       {row.cliente_razon_social ?? row.cliente_id}
                     </p>
                     <p className="font-tabular text-xs text-[var(--text-secondary)]">
-                      {row.creado_en.slice(0, 10)} | Contacto:{" "}
+                      {formatearFechaLima(row.creado_en)}{" "}
+                      {formatearHoraLima(row.creado_en)} | Contacto:{" "}
                       {row.contacto_nombre}
                     </p>
                   </div>

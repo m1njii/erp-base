@@ -834,6 +834,8 @@ export async function listarDespachosYFlotaAction(
       estado: string;
       fecha_emision: string;
       fecha_despacho_programada: string | null;
+      nota_ruta: string | null;
+      despachado_ruta_en: string | null;
       peso_total_kg: number;
       punto_entrega_direccion: string | null;
       receptor_nombre: string | null;
@@ -928,8 +930,9 @@ export async function listarDespachosYFlotaAction(
   const cliIds = Array.from(
     new Set((pedRes.data ?? []).map((p) => p.cliente_id as string))
   );
+  const pendPedIds = (pedRes.data ?? []).map((p) => p.id as string);
 
-  const [almsRes, pedsMapRes, clisRes] = await Promise.all([
+  const [almsRes, pedsMapRes, clisRes, pedsRutaRes] = await Promise.all([
     almIds.length > 0
       ? supabase
           .from("locales_almacenes")
@@ -945,6 +948,12 @@ export async function listarDespachosYFlotaAction(
     cliIds.length > 0
       ? supabase.from("clientes").select("id, razon_social").in("id", cliIds)
       : Promise.resolve({ data: [], error: null }),
+    pendPedIds.length > 0
+      ? supabase
+          .from("pedidos")
+          .select("id, nota_ruta, despachado_ruta_en")
+          .in("id", pendPedIds)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   const mapAlms = new Map(
@@ -958,6 +967,15 @@ export async function listarDespachosYFlotaAction(
   );
   const mapClis = new Map(
     (clisRes.data ?? []).map((c) => [c.id as string, c.razon_social as string])
+  );
+  const mapPedsRuta = new Map(
+    (pedsRutaRes.data ?? []).map((p) => [
+      p.id as string,
+      {
+        nota_ruta: (p.nota_ruta as string | null) ?? null,
+        despachado_ruta_en: (p.despachado_ruta_en as string | null) ?? null,
+      },
+    ])
   );
   const mapAgencias = new Map(agencias.map((a) => [a.id, a.razon_social]));
   const mapChoferes = new Map(choferes.map((c) => [c.id, c]));
@@ -982,22 +1000,63 @@ export async function listarDespachosYFlotaAction(
     }),
     choferes,
     agencias,
-    pedidosPendientesDespacho: (pedRes.data ?? []).map((p) => ({
-      id: p.id as string,
-      numero_pedido: Number(p.numero_pedido),
-      estado: p.estado as string,
-      fecha_emision: p.fecha_emision as string,
-      fecha_despacho_programada:
-        (p.fecha_despacho_programada as string | null) ?? null,
-      peso_total_kg: Number(p.peso_total_kg ?? 0),
-      punto_entrega_direccion:
-        (p.punto_entrega_direccion as string | null) ?? null,
-      receptor_nombre: (p.receptor_nombre as string | null) ?? null,
-      cliente_razon_social: mapClis.get(p.cliente_id as string) ?? null,
-    })),
+    pedidosPendientesDespacho: (pedRes.data ?? []).map((p) => {
+      const rutaInfo = mapPedsRuta.get(p.id as string);
+      return {
+        id: p.id as string,
+        numero_pedido: Number(p.numero_pedido),
+        estado: p.estado as string,
+        fecha_emision: p.fecha_emision as string,
+        fecha_despacho_programada:
+          (p.fecha_despacho_programada as string | null) ?? null,
+        nota_ruta: rutaInfo?.nota_ruta ?? null,
+        despachado_ruta_en: rutaInfo?.despachado_ruta_en ?? null,
+        peso_total_kg: Number(p.peso_total_kg ?? 0),
+        punto_entrega_direccion:
+          (p.punto_entrega_direccion as string | null) ?? null,
+        receptor_nombre: (p.receptor_nombre as string | null) ?? null,
+        cliente_razon_social: mapClis.get(p.cliente_id as string) ?? null,
+      };
+    }),
   });
 
   return exito(payload);
+}
+
+export async function marcarPedidoEnRutaAction(input: {
+  pedidoId: string;
+  observacion?: string;
+}): Promise<Resultado<{ pedidoId: string; despachadoRutaEn: string }>> {
+  const validId = UuidSchema.safeParse(input.pedidoId);
+  if (!validId.success) {
+    return fallo({
+      codigo: "VALIDACION_FALLIDA",
+      mensajeUsuario: "Identificador de pedido invalido.",
+      reintentable: false,
+    });
+  }
+
+  const sesionRes = await requerirSesion(["ADMIN", "ALMACENERO"]);
+  if (!sesionRes.ok) return sesionRes;
+
+  const supabase = await crearClienteSupabaseServer();
+  const { data: rpcData, error: errRpc } = await supabase.rpc(
+    "rpc_marcar_pedido_en_ruta",
+    {
+      p_pedido_id: validId.data,
+      p_observacion: input.observacion?.trim() || null,
+    }
+  );
+
+  if (errRpc) {
+    return fallo(mapearErrorPostgres(errRpc));
+  }
+
+  const obj = (rpcData ?? {}) as { despachado_ruta_en?: string };
+  return exito({
+    pedidoId: validId.data,
+    despachadoRutaEn: obj.despachado_ruta_en ?? new Date().toISOString(),
+  });
 }
 
 export async function actualizarEstadoDespachoGuiaAction(

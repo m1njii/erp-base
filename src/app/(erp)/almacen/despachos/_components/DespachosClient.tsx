@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
+  AlertTriangle,
   Camera,
   CheckCircle2,
   Eye,
@@ -22,6 +23,7 @@ import {
 import {
   actualizarEstadoDespachoGuiaAction,
   listarDespachosYFlotaAction,
+  marcarPedidoEnRutaAction,
 } from "@/features/almacen-zonas/actions";
 import type { EstadoDespachoGuia } from "@/lib/validaciones/almacen";
 import type { ContextoOperativoDTO, GuiaRemisionDTO } from "@/server/security/redact";
@@ -81,6 +83,8 @@ export interface PedidoPendienteDespachoDTO {
   estado: string;
   fecha_emision: string;
   fecha_despacho_programada: string | null;
+  nota_ruta: string | null;
+  despachado_ruta_en: string | null;
   peso_total_kg: number;
   punto_entrega_direccion: string | null;
   receptor_nombre: string | null;
@@ -127,8 +131,46 @@ export function DespachosClient({
   const [q, setQ] = useState<string>("");
   const [tabActivo, setTabActivo] = useState<string>("guias");
   const [actualizandoId, setActualizandoId] = useState<string | null>(null);
+  const [marcandoRutaId, setMarcandoRutaId] = useState<string | null>(null);
+  const [notaRutaModal, setNotaRutaModal] =
+    useState<PedidoPendienteDespachoDTO | null>(null);
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [mensajeOk, setMensajeOk] = useState<string | null>(null);
+
+  const hoyLima = useMemo(
+    () =>
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Lima",
+      }).format(new Date()),
+    []
+  );
+
+  const marcarEnRuta = async (row: PedidoPendienteDespachoDTO) => {
+    setErrorAccion(null);
+    setMensajeOk(null);
+    setMarcandoRutaId(row.id);
+    try {
+      const res = await marcarPedidoEnRutaAction({ pedidoId: row.id });
+      if (!res.ok) {
+        setErrorAccion(res.error.mensajeUsuario);
+        return;
+      }
+      await queryClient.invalidateQueries({
+        queryKey: ["almacen", "despachos", almacenId],
+      });
+      setMensajeOk(
+        `Pedido #${row.numero_pedido} registrado como salido a ruta.`
+      );
+      if (notaRutaModal?.id === row.id) {
+        setNotaRutaModal({
+          ...notaRutaModal,
+          despachado_ruta_en: res.datos.despachadoRutaEn,
+        });
+      }
+    } finally {
+      setMarcandoRutaId(null);
+    }
+  };
 
   // Modal Evidencia Fotografica Unificada (Ticket + Guia firmada + Fotos de mercaderia en tienda)
   const [guiaEvidencia, setGuiaEvidencia] = useState<GuiaDespachoItem | null>(null);
@@ -558,6 +600,80 @@ export function DespachosClient({
       header: "Estado",
       cell: ({ row }) => <Badge variant="steel">{row.original.estado}</Badge>,
     },
+    {
+      id: "programacion_ruta",
+      header: "Programacion / Nota",
+      cell: ({ row }) => {
+        const p = row.original;
+        const vencidoOHoy =
+          Boolean(p.fecha_despacho_programada) &&
+          p.fecha_despacho_programada! <= hoyLima &&
+          !p.despachado_ruta_en;
+        return (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {p.fecha_despacho_programada ? (
+              <Badge variant={vencidoOHoy ? "warning" : "steel"}>
+                {vencidoOHoy ? "¡Ruta hoy! " : ""}
+                {p.fecha_despacho_programada}
+              </Badge>
+            ) : (
+              <span className="text-[var(--text-muted)]">Sin fecha</span>
+            )}
+            {(p.nota_ruta || p.fecha_despacho_programada) ? (
+              <button
+                type="button"
+                onClick={() => setNotaRutaModal(p)}
+                title={p.nota_ruta ?? "Ver programacion de ruta"}
+                className="inline-flex min-h-8 items-center gap-1 rounded border border-[var(--border-control)] bg-[var(--bg-surface)] px-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+              >
+                <FileText className="h-3.5 w-3.5 text-[var(--brand-crimson)]" aria-hidden="true" />
+                <span>{p.nota_ruta ? "Nota" : "Detalle"}</span>
+              </button>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    {
+      id: "accion_ruta",
+      header: "Salida a Ruta",
+      cell: ({ row }) => {
+        const p = row.original;
+        if (p.despachado_ruta_en) {
+          const horaLima = new Intl.DateTimeFormat("es-PE", {
+            timeZone: "America/Lima",
+            day: "2-digit",
+            month: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          }).format(new Date(p.despachado_ruta_en));
+          return (
+            <Badge variant="success">
+              En ruta · {horaLima}
+            </Badge>
+          );
+        }
+        if (!puedeCambiarEstado) {
+          return (
+            <span className="text-xs text-[var(--text-muted)]">Pendiente</span>
+          );
+        }
+        return (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            loading={marcandoRutaId === p.id}
+            disabled={Boolean(marcandoRutaId)}
+            onClick={() => marcarEnRuta(p)}
+          >
+            <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Marcar ruta</span>
+          </Button>
+        );
+      },
+    },
   ];
 
   const columnsChoferes: ColumnDef<ChoferFlotaDTO, unknown>[] = [
@@ -926,7 +1042,37 @@ export function DespachosClient({
           />
         </TabsContent>
 
-        <TabsContent value="pendientes">
+        <TabsContent value="pendientes" className="space-y-3">
+          {(() => {
+            const vencidos = (data?.pedidosPendientesDespacho ?? []).filter(
+              (p) =>
+                Boolean(p.fecha_despacho_programada) &&
+                p.fecha_despacho_programada! <= hoyLima &&
+                !p.despachado_ruta_en
+            );
+            if (vencidos.length === 0) return null;
+            return (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-50 p-3 text-xs text-amber-950"
+              >
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
+                  aria-hidden="true"
+                />
+                <div>
+                  <p className="font-semibold">
+                    Tienes {vencidos.length} pedido(s) programado(s) para salir a
+                    ruta hoy o con fecha vencida.
+                  </p>
+                  <p className="mt-0.5 text-amber-900/80">
+                    Revisa el icono de Nota en cada pedido y marca su salida a
+                    ruta cuando salga de almacen.
+                  </p>
+                </div>
+              </div>
+            );
+          })()}
           <ResponsiveDataGrid
             data={data?.pedidosPendientesDespacho ?? []}
             columns={columnsPedidos}
@@ -938,23 +1084,67 @@ export function DespachosClient({
               description:
                 "Todos los pedidos aprobados o facturados de esta sede han sido atendidos.",
             }}
-            renderMobileCard={(row) => (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-tabular font-bold">
-                    Pedido #{row.numero_pedido}
-                  </span>
-                  <Badge variant="steel">{row.estado}</Badge>
+            renderMobileCard={(row) => {
+              const vencidoOHoy =
+                Boolean(row.fecha_despacho_programada) &&
+                row.fecha_despacho_programada! <= hoyLima &&
+                !row.despachado_ruta_en;
+              return (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-tabular font-bold">
+                      Pedido #{row.numero_pedido}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {vencidoOHoy ? (
+                        <Badge variant="warning">¡Ruta hoy!</Badge>
+                      ) : null}
+                      <Badge variant="steel">{row.estado}</Badge>
+                    </div>
+                  </div>
+                  <p className="text-sm font-semibold">
+                    {row.cliente_razon_social ?? "-"}
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {row.punto_entrega_direccion ?? "Recojo en tienda"} |{" "}
+                    {row.peso_total_kg.toFixed(2)} kg
+                  </p>
+                  {row.nota_ruta ? (
+                    <p className="rounded bg-[var(--bg-muted)] px-2 py-1 text-xs text-[var(--text-primary)]">
+                      Nota: {row.nota_ruta}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {(row.nota_ruta || row.fecha_despacho_programada) ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setNotaRutaModal(row)}
+                      >
+                        <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Ver Nota</span>
+                      </Button>
+                    ) : null}
+                    {row.despachado_ruta_en ? (
+                      <Badge variant="success">En ruta</Badge>
+                    ) : puedeCambiarEstado ? (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        loading={marcandoRutaId === row.id}
+                        disabled={Boolean(marcandoRutaId)}
+                        onClick={() => marcarEnRuta(row)}
+                      >
+                        <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Marcar salida a ruta</span>
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
-                <p className="text-sm font-semibold">
-                  {row.cliente_razon_social ?? "-"}
-                </p>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  {row.punto_entrega_direccion ?? "Recojo en tienda"} |{" "}
-                  {row.peso_total_kg.toFixed(2)} kg
-                </p>
-              </div>
-            )}
+              );
+            }}
           />
         </TabsContent>
 
@@ -1214,6 +1404,77 @@ export function DespachosClient({
               </div>
             </div>
           </form>
+        ) : null}
+      </Dialog>
+
+      <Dialog
+        open={Boolean(notaRutaModal)}
+        onClose={() => setNotaRutaModal(null)}
+        title={
+          notaRutaModal
+            ? `Programacion de Ruta · Pedido #${notaRutaModal.numero_pedido}`
+            : "Programacion de Ruta"
+        }
+        description={notaRutaModal?.cliente_razon_social ?? undefined}
+        footer={
+          notaRutaModal &&
+          !notaRutaModal.despachado_ruta_en &&
+          puedeCambiarEstado ? (
+            <Button
+              type="button"
+              variant="brand"
+              loading={marcandoRutaId === notaRutaModal.id}
+              onClick={() => marcarEnRuta(notaRutaModal)}
+            >
+              <Truck className="h-4 w-4" aria-hidden="true" />
+              <span>Marcar Salida a Ruta</span>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setNotaRutaModal(null)}
+            >
+              Cerrar
+            </Button>
+          )
+        }
+      >
+        {notaRutaModal ? (
+          <div className="space-y-3 text-sm">
+            <div className="grid grid-cols-2 gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3 text-xs">
+              <div>
+                <p className="text-[var(--text-secondary)]">Fecha programada</p>
+                <p className="font-semibold text-[var(--text-primary)]">
+                  {notaRutaModal.fecha_despacho_programada ?? "No definida"}
+                </p>
+              </div>
+              <div>
+                <p className="text-[var(--text-secondary)]">Salida a ruta</p>
+                <p className="font-semibold text-[var(--text-primary)]">
+                  {notaRutaModal.despachado_ruta_en
+                    ? new Intl.DateTimeFormat("es-PE", {
+                        timeZone: "America/Lima",
+                        day: "2-digit",
+                        month: "2-digit",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: false,
+                      }).format(new Date(notaRutaModal.despachado_ruta_en))
+                    : "Pendiente de salida"}
+                </p>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[var(--text-secondary)]">
+                Nota de Ventas / Motivo de ruta
+              </p>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs text-[var(--text-primary)] whitespace-pre-wrap">
+                {notaRutaModal.nota_ruta ?? "Sin observaciones registradas."}
+              </div>
+            </div>
+          </div>
         ) : null}
       </Dialog>
     </div>

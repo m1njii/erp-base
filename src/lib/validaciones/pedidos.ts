@@ -47,6 +47,7 @@ export const GuardarPedidoSchema = z.object({
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .optional(),
+    notaRuta: z.string().trim().max(500).optional(),
   }),
   items: z.array(PedidoItemInputSchema).min(1, "Agregue al menos un producto"),
 });
